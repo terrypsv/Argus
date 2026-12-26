@@ -21,13 +21,13 @@ func Markdown(w io.Writer, rep model.Report) {
 		fmt.Fprintf(w, "Scanned under the `%s` profile: some controls are waived by design for this class of machine.\n\n", rep.Profile)
 	}
 
-	fmt.Fprintf(w, "| Axis | Score | Grade | Open issues | Accepted | Without exceptions |\n| --- | --- | --- | --- | --- | --- |\n")
-	fmt.Fprintf(w, "| Hardening - is this host configured to resist attack? | %d / 100 | %s | %d | %d | %d (%s) |\n",
+	fmt.Fprintf(w, "| Axis | Score | Grade | Open issues | Accepted | Without exceptions | Coverage |\n| --- | --- | --- | --- | --- | --- | --- |\n")
+	fmt.Fprintf(w, "| Hardening - is this host configured to resist attack? | %d / 100 | %s | %d | %d | %d (%s) | %s |\n",
 		rep.Hardening.Score, rep.Hardening.Grade, rep.Hardening.Issues,
-		rep.Hardening.Accepted, rep.Hardening.RawScore, rep.Hardening.RawGrade)
-	fmt.Fprintf(w, "| Integrity - is there evidence of tampering? | %d / 100 | %s | %d | %d | %d (%s) |\n\n",
+		rep.Hardening.Accepted, rep.Hardening.RawScore, rep.Hardening.RawGrade, coverageCell(rep.Hardening))
+	fmt.Fprintf(w, "| Integrity - is there evidence of tampering? | %d / 100 | %s | %d | %d | %d (%s) | %s |\n\n",
 		rep.Integrity.Score, rep.Integrity.Grade, rep.Integrity.Issues,
-		rep.Integrity.Accepted, rep.Integrity.RawScore, rep.Integrity.RawGrade)
+		rep.Integrity.Accepted, rep.Integrity.RawScore, rep.Integrity.RawGrade, coverageCell(rep.Integrity))
 
 	fmt.Fprintf(w, "| Severity | Count |\n| --- | --- |\n")
 	fmt.Fprintf(w, "| Critical | %d |\n", rep.Counts["CRITICAL"])
@@ -35,6 +35,7 @@ func Markdown(w io.Writer, rep model.Report) {
 	fmt.Fprintf(w, "| Medium | %d |\n", rep.Counts["MEDIUM"])
 	fmt.Fprintf(w, "| Low | %d |\n", rep.Counts["LOW"])
 	fmt.Fprintf(w, "| Passed controls | %d |\n", rep.Counts["passed"])
+	fmt.Fprintf(w, "| Not evaluated | %d |\n", len(unevaluated(rep)))
 	if rep.Suppressed > 0 {
 		fmt.Fprintf(w, "| Accepted exceptions | %d |\n", rep.Suppressed)
 	}
@@ -53,7 +54,7 @@ func Markdown(w io.Writer, rep model.Report) {
 	var cats []string
 	hasIssue := false
 	for _, f := range rep.Findings {
-		if f.Passed || f.Accepted != "" || (f.Severity == model.SevInfo && f.Err == "") {
+		if f.Status() != model.StateFailed || f.Accepted != "" {
 			continue
 		}
 		hasIssue = true
@@ -103,6 +104,20 @@ func Markdown(w io.Writer, rep model.Report) {
 		}
 	}
 
+	// Blind spots, listed apart: a control that did not run is not a result.
+	if blind := unevaluated(rep); len(blind) > 0 {
+		fmt.Fprintf(w, "## Not evaluated\n\n")
+		fmt.Fprintf(w, "These controls could not be carried out, or not in full. ")
+		fmt.Fprintf(w, "The scores say nothing about them.\n\n")
+		for _, f := range blind {
+			fmt.Fprintf(w, "- `%s` %s. %s\n", f.ID, f.Title, strings.TrimSpace(f.Detail+" "+f.Err))
+			for _, e := range f.Evidence {
+				fmt.Fprintf(w, "  - `%s`\n", e)
+			}
+		}
+		fmt.Fprintf(w, "\n")
+	}
+
 	// Accepted findings, listed apart so a waiver is never mistaken for a fix.
 	if rep.Counts["accepted"] > 0 {
 		fmt.Fprintf(w, "## Accepted findings\n\n")
@@ -122,9 +137,26 @@ func Markdown(w io.Writer, rep model.Report) {
 	// Passed controls, collapsed.
 	fmt.Fprintf(w, "<details>\n<summary>Passed controls (%d)</summary>\n\n", rep.Counts["passed"])
 	for _, f := range rep.Findings {
-		if f.Passed {
+		if f.Status() == model.StatePassed {
 			fmt.Fprintf(w, "- `%s` %s\n", f.ID, f.Title)
 		}
 	}
 	fmt.Fprintf(w, "\n</details>\n")
+
+	// Inventories describe the machine without judging it.
+	fmt.Fprintf(w, "\n<details>\n<summary>Inventories and context</summary>\n\n")
+	for _, f := range rep.Findings {
+		if f.Status() == model.StateInfo {
+			fmt.Fprintf(w, "- `%s` %s\n", f.ID, f.Title)
+		}
+	}
+	fmt.Fprintf(w, "\n</details>\n")
+}
+
+// coverageCell says how much of an axis the score actually rests on.
+func coverageCell(a model.AxisScore) string {
+	if a.Controls == 0 {
+		return "not recorded"
+	}
+	return fmt.Sprintf("%d / %d controls", a.Evaluated, a.Controls)
 }

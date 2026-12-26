@@ -161,6 +161,7 @@
   .coverage .bar .ok{background:var(--low)}
   .coverage .bar .open{background:var(--high)}
   .coverage .bar .waived{background:var(--accepted)}
+  .coverage .bar .blind{background:repeating-linear-gradient(45deg,var(--ink-soft),var(--ink-soft) 1px,var(--paper) 1px,var(--paper) 4px)}
 
   /* ---------- filters ---------- */
   .filters{
@@ -302,7 +303,7 @@
       <thead><tr>
         <th>Categorie</th><th>Repartition</th>
         <th class="num">Reussis</th><th class="num">Ouverts</th>
-        <th class="num">Deroges</th><th class="num">Erreurs</th>
+        <th class="num">Deroges</th><th class="num">Non évalués</th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -468,26 +469,27 @@
   function buildCoverage(){
     var cats = {};
     report.findings.forEach(function(f){
-      var c = cats[f.category] || (cats[f.category] = { ok:0, open:0, waived:0, err:0 });
-      if (f.error){ c.err++; }
-      if (f.accepted){ c.waived++; }
-      else if (f.passed){ c.ok++; }
+      var c = cats[f.category] || (cats[f.category] = { ok:0, open:0, waived:0, blind:0 });
+      if (blind_(f)){ c.blind++; }
+      else if (f.accepted){ c.waived++; }
+      else if (f.state === "passed"){ c.ok++; }
       else if (f.severity !== "INFO"){ c.open++; }
     });
 
     var rows = Object.keys(cats).sort().map(function(name){
-      var c = cats[name], total = c.ok + c.open + c.waived || 1;
+      var c = cats[name], total = c.ok + c.open + c.waived + c.blind || 1;
       var pct = function(n){ return (n / total) * 100; };
       return "<tr><td>" + esc(name) + "</td>" +
              '<td><div class="bar">' +
                '<span class="ok" style="width:' + pct(c.ok) + '%"></span>' +
                '<span class="open" style="width:' + pct(c.open) + '%"></span>' +
                '<span class="waived" style="width:' + pct(c.waived) + '%"></span>' +
+               '<span class="blind" style="width:' + pct(c.blind) + '%"></span>' +
              "</div></td>" +
              '<td class="num">' + c.ok + "</td>" +
              '<td class="num">' + c.open + "</td>" +
              '<td class="num">' + c.waived + "</td>" +
-             '<td class="num">' + c.err + "</td></tr>";
+             '<td class="num">' + c.blind + "</td></tr>";
     }).join("");
 
     document.querySelector("#coverage tbody").innerHTML = rows;
@@ -499,7 +501,8 @@
     var raw = (a.accepted > 0 && a.raw_score !== a.score)
       ? ' <span class="of">(' + a.raw_score + ' sans dérogation)</span>' : "";
     el.innerHTML = a.score + '<span class="of">/100</span>' +
-                   '<span class="grade">' + esc(a.grade) + "</span>" + raw;
+                   '<span class="grade">' + esc(a.grade) + "</span>" + raw +
+                   (a.controls ? ' <span class="of">' + a.evaluated + "/" + a.controls + ' contrôles menés en entier</span>' : "");
   }
 
   /* The signature: a two-axis plot. Quadrants say what the pair of scores
@@ -558,6 +561,8 @@
     document.getElementById("plot").innerHTML = p.join("");
   }
 
+  /* Ni réussi, ni en échec: le contrôle n'a rien pu établir. */
+  function blind_(f){ return f.state === "unevaluated"; }
   function open_(f){ return !f.passed && f.severity !== "INFO" && !f.accepted; }
 
   function buildFilters(){
@@ -568,6 +573,8 @@
     });
     var acc = report.findings.filter(function(f){ return f.accepted; }).length;
     if (acc) { defs.push({ k: "accepted", l: "dérogations (" + acc + ")" }); }
+    var blind = report.findings.filter(blind_).length;
+    if (blind) { defs.push({ k: "unevaluated", l: "non évalués (" + blind + ")" }); }
     defs.push({ k: "passed", l: "contrôles réussis" });
 
     var nav = document.getElementById("filters");
@@ -583,16 +590,18 @@
     });
 
     var c = report.counts || {};
+    var passed = report.findings.filter(function(f){ return f.state === "passed"; }).length;
     document.getElementById("counts").textContent =
-      (c.passed || 0) + " réussis · " + (c.failed || 0) + " ouverts · " +
-      (c.accepted || 0) + " dérogés · " + (c.errors || 0) + " en erreur";
+      passed + " réussis · " + (c.failed || 0) + " ouverts · " +
+      (c.accepted || 0) + " dérogés · " + blind + " non évalués, dont " + (c.errors || 0) + " en erreur";
   }
 
   function selected(){
     return report.findings.filter(function(f){
       if (filter === "open") { return open_(f); }
       if (filter === "accepted") { return !!f.accepted; }
-      if (filter === "passed") { return f.passed && !f.accepted; }
+      if (filter === "unevaluated") { return blind_(f); }
+      if (filter === "passed") { return f.state === "passed"; }
       return open_(f) && f.severity === filter;
     });
   }
@@ -618,9 +627,10 @@
     parts.push('<article class="finding' + (f.accepted ? " is-accepted" : "") +
                '" data-sev="' + esc(f.severity) + '">');
     parts.push('<div class="head"><span class="sev" data-sev="' + esc(f.severity) + '">' +
-               esc(f.severity) + '</span><h3>' + esc(f.title) +
+               (blind_(f) ? "NON ÉVALUÉ" : esc(f.severity)) + '</span><h3>' + esc(f.title) +
                '</h3><span class="fid">' + esc(f.id) + "</span></div>");
     if (f.detail)      { parts.push("<p>" + esc(f.detail) + "</p>"); }
+    if (f.error)       { parts.push("<p>" + esc(f.error) + "</p>"); }
     if (f.remediation) { parts.push('<p class="fix">' + esc(f.remediation) + "</p>"); }
     if (f.accepted)    { parts.push('<p class="why">Dérogation assumée : ' + esc(f.accepted) + "</p>"); }
     if (f.references && f.references.length){

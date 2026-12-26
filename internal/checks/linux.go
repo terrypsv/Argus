@@ -3,6 +3,7 @@
 package checks
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -214,7 +215,7 @@ func accountsCheck(ctx *engine.Context) []model.Finding {
 	// Empty passwords in /etc/shadow (root only).
 	shadow := readLines("/etc/shadow")
 	if len(shadow) == 0 {
-		out = append(out, info("ACC-SHADOW", "accounts",
+		out = append(out, nonEvalue("ACC-SHADOW", "accounts",
 			"/etc/shadow illisible", "Relancer en root pour vérifier les mots de passe vides."))
 	} else {
 		var empty []string
@@ -331,10 +332,10 @@ func suspiciousLocation(path string) bool {
 
 func suidCheck(ctx *engine.Context) []model.Finding {
 	if ctx.Config.Quick {
-		return []model.Finding{info("SUID-SKIP", "disk", "Recherche des binaires SUID ignorée (mode rapide)", "")}
+		return []model.Finding{nonEvalue("SUID-SKIP", "disk", "Recherche des binaires SUID ignorée", "Le mode rapide saute ce parcours. Relancer sans --quick.")}
 	}
 	var suspicious, all []string
-	walkLimited(scanRoots(ctx), 400000, func(path string, d fs.DirEntry) {
+	truncated, refused := walkLimited(scanRoots(ctx), 400000, func(path string, d fs.DirEntry) {
 		if d.IsDir() {
 			return
 		}
@@ -364,16 +365,16 @@ func suidCheck(ctx *engine.Context) []model.Finding {
 		fmt.Sprintf("%d binaire(s) SUID/SGID trouvé(s)", len(all)),
 		"Passer l'inventaire en revue et le comparer à une machine de référence.",
 		capEvidence(all)...))
-	return out
+	return append(out, parcoursPartiel("SUID-PARTIAL", "Recherche des binaires SUID incomplète", truncated, refused)...)
 }
 
 func worldWritableCheck(ctx *engine.Context) []model.Finding {
 	if ctx.Config.Quick {
-		return []model.Finding{info("WW-SKIP", "disk", "Recherche des fichiers modifiables par tous ignorée (mode rapide)", "")}
+		return []model.Finding{nonEvalue("WW-SKIP", "disk", "Recherche des fichiers modifiables par tous ignorée", "Le mode rapide saute ce parcours. Relancer sans --quick.")}
 	}
 	systemDirs := []string{"/etc", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib", "/boot"}
 	var wwSystem, wwDirNoSticky []string
-	walkLimited(scanRoots(ctx), 400000, func(path string, d fs.DirEntry) {
+	truncated, refused := walkLimited(scanRoots(ctx), 400000, func(path string, d fs.DirEntry) {
 		fi, err := d.Info()
 		if err != nil {
 			return
@@ -412,6 +413,7 @@ func worldWritableCheck(ctx *engine.Context) []model.Finding {
 			"Les utilisateurs peuvent y supprimer ou renommer les fichiers des autres.",
 			"Poser le bit collant avec chmod +t, ou restreindre l'écriture.", capEvidence(wwDirNoSticky)...))
 	}
+	out = append(out, parcoursPartiel("WW-PARTIAL", "Recherche des fichiers modifiables par tous incomplète", truncated, refused)...)
 	if len(out) == 0 {
 		out = append(out, pass("WW-OK", "disk", "Aucune entrée modifiable par tous dangereuse"))
 	}
@@ -700,7 +702,7 @@ func firewallCheck(ctx *engine.Context) []model.Finding {
 				"Activer ufw ou nftables, ou ajouter des règles iptables pour limiter l'exposition entrante.")}
 		}
 	}
-	return []model.Finding{info("FW-UNKNOWN", "network",
+	return []model.Finding{nonEvalue("FW-UNKNOWN", "network",
 		"État du pare-feu indéterminable",
 		"Relancer en root. Aucun outil de pare-feu exploitable n'a répondu.")}
 }
@@ -720,6 +722,7 @@ func processCheck(ctx *engine.Context) []model.Finding {
 		return []model.Finding{errFinding("PROC-READ", "process", "/proc illisible", err.Error())}
 	}
 	var memfd, deletedSuspect, deletedSystem, tempExec []string
+	unread := 0
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -728,8 +731,12 @@ func processCheck(ctx *engine.Context) []model.Finding {
 			continue // not a PID
 		}
 		exe, err := os.Readlink(filepath.Join("/proc", e.Name(), "exe"))
+		if errors.Is(err, fs.ErrPermission) {
+			unread++
+			continue
+		}
 		if err != nil {
-			continue // process gone or no permission
+			continue // process gone, or a kernel thread, which has no image
 		}
 		entry := e.Name() + " -> " + exe
 
@@ -780,6 +787,11 @@ func processCheck(ctx *engine.Context) []model.Finding {
 			fmt.Sprintf("%d processus exécutant encore un binaire système remplacé", len(deletedSystem)),
 			"Leur image sur disque a été remplacée par une mise à jour de paquet, ce qui est attendu sur une distribution en flux continu. Redémarrer les services, ou la machine, pour qu'ils exécutent le code corrigé.",
 			capEvidence(deletedSystem)...))
+	}
+	if unread > 0 {
+		out = append(out, nonEvalue("PROC-UNREAD", "process",
+			fmt.Sprintf("%d processus non examiné(s)", unread),
+			"L'exécutable de ces processus n'est lisible que par leur propriétaire ou par root. Relancer avec sudo."))
 	}
 	if len(out) == 0 {
 		out = append(out, pass("PROC-OK", "process", "Aucune anomalie de processus manifeste"))

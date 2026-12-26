@@ -20,6 +20,9 @@ const (
 	KindBetter      = "better"
 	KindAppeared    = "appeared"
 	KindDisappeared = "disappeared"
+	// KindBlind marks a control that answered in the old report and no longer
+	// does. Reading it as a resolution would turn a lost sensor into good news.
+	KindBlind = "unevaluated"
 )
 
 // watchedInventories are findings whose evidence list is an inventory, where a
@@ -67,6 +70,11 @@ func LoadReport(path string) (model.Report, error) {
 	// Severity is serialised as a label; restore the numeric value.
 	for i := range rep.Findings {
 		rep.Findings[i].Severity = model.SeverityFromString(rep.Findings[i].SeverityStr)
+		// A report older than the state field gets the one it should have had.
+		rep.Findings[i].State = rep.Findings[i].Status()
+		if rep.Findings[i].State == model.StateUnevaluated {
+			rep.Findings[i].Passed = false
+		}
 	}
 	return rep, nil
 }
@@ -116,7 +124,26 @@ func Compare(oldRep, newRep model.Report) Diff {
 	// An accepted finding is not an open problem: waiving one should read as a
 	// resolution in the diff, not linger as an unchanged failure.
 	isProblem := func(f model.Finding) bool {
-		return !f.Passed && f.Severity != model.SevInfo && f.Accepted == ""
+		return f.Status() == model.StateFailed && f.Accepted == ""
+	}
+
+	// Controls that stopped answering. A finding and its "could not read"
+	// counterpart share a family, the part of the ID before the first dash, but
+	// rarely an ID: BL-OFF becomes BL-UNKNOWN.
+	blindFamilies, announced := map[string]bool{}, map[string]bool{}
+	for _, nf := range newRep.Findings {
+		if nf.Status() != model.StateUnevaluated {
+			continue
+		}
+		blindFamilies[familyOf(nf.ID)] = true
+		if of, existed := oldByID[nf.ID]; existed && of.Status() == model.StateUnevaluated {
+			continue
+		}
+		announced[familyOf(nf.ID)] = true
+		d.Changes = append(d.Changes, Change{
+			Kind: KindBlind, ID: nf.ID, Category: nf.Category,
+			Title: nf.Title, Severity: nf.Severity, Alarming: true,
+		})
 	}
 
 	// Appeared or changed severity.
@@ -154,6 +181,17 @@ func Compare(oldRep, newRep model.Report) Diff {
 			continue
 		}
 		nf, still := newByID[of.ID]
+		if (!still || nf.Status() == model.StateUnevaluated) && blindFamilies[familyOf(of.ID)] {
+			// Nobody looked: this is not a resolution. Unless the lost control
+			// is already listed above, the finding it used to raise is named.
+			if !announced[familyOf(of.ID)] {
+				d.Changes = append(d.Changes, Change{
+					Kind: KindBlind, ID: of.ID, Category: of.Category,
+					Title: of.Title, Severity: of.Severity, Alarming: true,
+				})
+			}
+			continue
+		}
 		if !still || !isProblem(nf) {
 			d.Changes = append(d.Changes, Change{
 				Kind: KindResolved, ID: of.ID, Category: of.Category,
@@ -168,7 +206,7 @@ func Compare(oldRep, newRep model.Report) Diff {
 			continue
 		}
 		of, existed := oldByID[nf.ID]
-		if !existed {
+		if !existed || of.Status() == model.StateUnevaluated || nf.Status() == model.StateUnevaluated {
 			continue
 		}
 		before, after := map[string]bool{}, map[string]bool{}
@@ -217,6 +255,12 @@ func Compare(oldRep, newRep model.Report) Diff {
 	return d
 }
 
+// familyOf returns the part of a finding ID that names its check.
+func familyOf(id string) string {
+	family, _, _ := strings.Cut(id, "-")
+	return family
+}
+
 func deltaStr(before, after int) string {
 	switch {
 	case after > before:
@@ -254,6 +298,7 @@ func ConsoleDiff(w io.Writer, d Diff, color bool) {
 	}{
 		{KindNew, "NOUVEAU - problèmes absents de l'analyse précédente", p.red},
 		{KindWorse, "AGGRAVÉ", p.red},
+		{KindBlind, "NON ÉVALUÉ - contrôles qui ne répondent plus, rien ne dit que la machine va mieux", p.yellow},
 		{KindAppeared, "APPARU - nouvelles entrées dans un inventaire surveillé", p.yellow},
 		{KindDisappeared, "DISPARU - entrées sorties d'un inventaire surveillé", p.gray},
 		{KindBetter, "AMÉLIORÉ", p.green},

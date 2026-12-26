@@ -56,6 +56,8 @@ type Axe struct {
 	NoteBrute    int    `json:"raw_score"`
 	MentionBrute string `json:"raw_grade"`
 	Acceptes     int    `json:"accepted"`
+	Controles    int    `json:"controls"`
+	Evalues      int    `json:"evaluated"`
 }
 
 // Constat est un point releve par un controle.
@@ -65,6 +67,7 @@ type Constat struct {
 	Titre       string   `json:"title"`
 	Gravite     string   `json:"severity"`
 	Reussi      bool     `json:"passed"`
+	Etat        string   `json:"state,omitempty"`
 	Detail      string   `json:"detail,omitempty"`
 	Remediation string   `json:"remediation,omitempty"`
 	Preuves     []string `json:"evidence,omitempty"`

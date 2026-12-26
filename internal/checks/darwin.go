@@ -58,7 +58,7 @@ func macPrivilege(ctx *engine.Context) []model.Finding {
 func macSIP(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "csrutil", "status")
 	if err != nil {
-		return []model.Finding{info("SIP-UNKNOWN", "hardening", "État de System Integrity Protection illisible", "")}
+		return []model.Finding{errFinding("SIP-UNKNOWN", "hardening", "État de System Integrity Protection illisible", "csrutil a échoué : "+err.Error())}
 	}
 	if strings.Contains(strings.ToLower(out), "enabled") {
 		return []model.Finding{pass("SIP-ON", "hardening", "System Integrity Protection est actif")}
@@ -71,7 +71,7 @@ func macSIP(ctx *engine.Context) []model.Finding {
 func macGatekeeper(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "spctl", "--status")
 	if err != nil {
-		return []model.Finding{info("GK-UNKNOWN", "hardening", "État de Gatekeeper illisible", "")}
+		return []model.Finding{errFinding("GK-UNKNOWN", "hardening", "État de Gatekeeper illisible", "spctl a échoué : "+err.Error())}
 	}
 	if strings.Contains(strings.ToLower(out), "assessments enabled") {
 		return []model.Finding{pass("GK-ON", "hardening", "Gatekeeper est actif")}
@@ -84,7 +84,7 @@ func macGatekeeper(ctx *engine.Context) []model.Finding {
 func macFileVault(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "fdesetup", "status")
 	if err != nil {
-		return []model.Finding{info("FV-UNKNOWN", "disk", "État de FileVault illisible", "")}
+		return []model.Finding{errFinding("FV-UNKNOWN", "disk", "État de FileVault illisible", "fdesetup a échoué : "+err.Error())}
 	}
 	if strings.Contains(strings.ToLower(out), "filevault is on") {
 		return []model.Finding{pass("FV-ON", "disk", "Le chiffrement FileVault est actif")}
@@ -113,7 +113,7 @@ func macFirewall(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "defaults", "read",
 		"/Library/Preferences/com.apple.alf", "globalstate")
 	if err != nil {
-		return []model.Finding{info("FW-UNKNOWN", "network", "État du pare-feu illisible",
+		return []model.Finding{errFinding("FW-UNKNOWN", "network", "État du pare-feu illisible",
 			"Ni socketfilterfw ni les préférences du système n'ont répondu. Rien n'est affirmé sur le pare-feu de cette machine.")}
 	}
 	if strings.TrimSpace(out) == "0" {
@@ -389,7 +389,7 @@ func macKexts(ctx *engine.Context) []model.Finding {
 		out, err = runCmd(10*time.Second, "kmutil", "showloaded")
 	}
 	if err != nil && out == "" {
-		return []model.Finding{info("KEXT-UNKNOWN", "kernel", "Extensions noyau non énumérables", "")}
+		return []model.Finding{errFinding("KEXT-UNKNOWN", "kernel", "Extensions noyau non énumérables", err.Error())}
 	}
 	var thirdParty []string
 	for _, l := range strings.Split(out, "\n") {

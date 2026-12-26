@@ -109,7 +109,7 @@ func winDefender(ctx *engine.Context) []model.Finding {
 				"Microsoft Defender n'a pas pu être interrogé, ce qui est normal lorsqu'un autre produit assure la protection en temps réel.",
 				thirdParty...)}
 		}
-		return []model.Finding{info("AV-UNKNOWN", "antivirus",
+		return []model.Finding{nonEvalue("AV-UNKNOWN", "antivirus",
 			"Microsoft Defender n'a pas pu être interrogé",
 			"La commande demande peut-être des privilèges élevés.")}
 	}
@@ -157,7 +157,7 @@ func winUAC(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "reg", "query",
 		`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "/v", "EnableLUA")
 	if err != nil {
-		return []model.Finding{info("UAC-UNKNOWN", "hardening", "État du contrôle de compte d'utilisateur illisible", err.Error())}
+		return []model.Finding{errFinding("UAC-UNKNOWN", "hardening", "État du contrôle de compte d'utilisateur illisible", err.Error())}
 	}
 	if strings.Contains(out, "0x0") {
 		return []model.Finding{fail("UAC-OFF", "hardening",
@@ -170,7 +170,7 @@ func winUAC(ctx *engine.Context) []model.Finding {
 func winSMB1(ctx *engine.Context) []model.Finding {
 	out, err := psCmd(`(Get-SmbServerConfiguration).EnableSMB1Protocol`)
 	if err != nil || out == "" {
-		return []model.Finding{info("SMB1-UNKNOWN", "hardening", "État de SMBv1 illisible", "")}
+		return []model.Finding{errFinding("SMB1-UNKNOWN", "hardening", "État de SMBv1 illisible", "Get-SmbServerConfiguration n'a rien rendu. Relancer avec des privilèges élevés.")}
 	}
 	if lower(strings.TrimSpace(out)) == "true" {
 		return []model.Finding{fail("SMB1-ON", "hardening",
@@ -185,7 +185,7 @@ func winRDP(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "reg", "query",
 		`HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server`, "/v", "fDenyTSConnections")
 	if err != nil {
-		return []model.Finding{info("RDP-UNKNOWN", "network", "État du Bureau à distance illisible", "")}
+		return []model.Finding{errFinding("RDP-UNKNOWN", "network", "État du Bureau à distance illisible", err.Error())}
 	}
 	if !strings.Contains(out, "0x0") {
 		return []model.Finding{pass("RDP-OFF", "network", "Bureau à distance désactivé")}

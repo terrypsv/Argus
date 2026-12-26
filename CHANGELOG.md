@@ -25,8 +25,22 @@ de version décrit une conséquence.
   commit, comme celles de la publication. Une étiquette déplacée vers un autre
   code ne change plus ce qui s'exécute (#102).
 
+### Ajouté
+
+- Un contrôle que l'analyse n'a pas pu mener est dit non évalué, avec sa raison,
+  au lieu d'être compté parmi les réussites. Chaque note affiche sa couverture,
+  et le verdict ne parle que de ce qui a pu être vérifié (#106).
+- `--max-unevaluated <n>` fait sortir l'analyse en 5 quand trop de contrôles n'ont
+  pas pu être évalués. `--brief` gagne la clé `unevaluated` (#106).
+
 ### Corrigé
 
+- `argus diff` annonçait comme résolu un écart que l'analyse suivante n'avait pas
+  pu relire, faute de droits par exemple. Il signale désormais le contrôle devenu
+  aveugle. La première comparaison avec un rapport plus ancien peut en montrer
+  quelques-uns (#106).
+- Un fichier de la référence illisible, un parcours de disque interrompu et des
+  processus non lus sont déclarés, avec leur nombre (#106).
 - Sur un Windows qui n'est pas en anglais, le pare-feu était déclaré actif et
   les tâches planifiées saines sans avoir été lus, et un disque protégé par
   BitLocker passait pour non chiffré. Argus lit désormais des valeurs typées,

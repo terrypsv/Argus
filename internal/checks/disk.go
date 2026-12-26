@@ -33,7 +33,7 @@ var readVolumes = func() []volume {
 func diskUsageCheck(ctx *engine.Context) []model.Finding {
 	vols := readVolumes()
 	if len(vols) == 0 {
-		return []model.Finding{info("DISK-NONE", "disk", "Aucune donnée d'occupation disque", "")}
+		return []model.Finding{nonEvalue("DISK-NONE", "disk", "Aucune donnée d'occupation disque", "Le système n'a rendu aucun volume.")}
 	}
 
 	var out []model.Finding
