@@ -293,7 +293,8 @@ func exposureSplit(rep model.Report) (open, local int, ok bool) {
 			if !strings.Contains(e, "/") {
 				continue
 			}
-			if strings.Contains(e, "toutes interfaces") || strings.Contains(e, "all interfaces") {
+			if strings.Contains(e, "toutes interfaces") || strings.Contains(e, "une interface") ||
+				strings.Contains(e, "all interfaces") {
 				open++
 			} else {
 				local++

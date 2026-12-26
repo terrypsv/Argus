@@ -4,7 +4,7 @@ package checks
 
 import (
 	"fmt"
-	"sort"
+	"os"
 	"strings"
 	"time"
 
@@ -50,6 +50,15 @@ var ps = []string{"-NoProfile", "-NonInteractive", "-Command"}
 func psCmd(script string) (string, error) {
 	args := append(append([]string{}, ps...), script)
 	return runCmd(15*time.Second, "powershell", args...)
+}
+
+// psTypee lance un script qui rend des valeurs typées. Toute erreur interrompt
+// le script et remonte, et la sortie est en UTF-8, sans quoi le nom d'une tâche
+// ou d'un chemin accentué arriverait abîmé dans le rapport.
+func psTypee(timeout time.Duration, script string) (string, error) {
+	const entete = "$ErrorActionPreference='Stop'; try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}; "
+	args := append(append([]string{}, ps...), entete+script)
+	return runCmd(timeout, "powershell", args...)
 }
 
 func lower(s string) string { return strings.ToLower(s) }
@@ -135,29 +144,13 @@ func winDefender(ctx *engine.Context) []model.Finding {
 }
 
 func winFirewall(ctx *engine.Context) []model.Finding {
-	out, err := runCmd(10*time.Second, "netsh", "advfirewall", "show", "allprofiles", "state")
+	// ActiveStore rend l'état appliqué, stratégies de groupe comprises.
+	out, err := psTypee(30*time.Second, `Get-NetFirewallProfile -PolicyStore ActiveStore | ForEach-Object { "$($_.Name)|$([int]$_.Enabled)" }`)
 	if err != nil {
-		return []model.Finding{info("FW-UNKNOWN", "network", "État du pare-feu illisible", err.Error())}
+		return []model.Finding{errFinding("FW-UNKNOWN", "network", "État du pare-feu illisible",
+			"Get-NetFirewallProfile a échoué : "+err.Error())}
 	}
-	var off []string
-	profile := ""
-	for _, l := range strings.Split(out, "\n") {
-		ll := strings.TrimSpace(l)
-		low := lower(ll)
-		if strings.Contains(low, "profile settings") {
-			profile = ll
-		}
-		if strings.HasPrefix(low, "state") && strings.Contains(low, "off") {
-			off = append(off, profile)
-		}
-	}
-	if len(off) > 0 {
-		return []model.Finding{fail("FW-OFF", "network",
-			"Pare-feu Windows désactivé sur un ou plusieurs profils", model.SevHigh,
-			"Un pare-feu inactif expose tous les services en écoute.",
-			"Réactiver le pare-feu sur chaque profil.", off...)}
-	}
-	return []model.Finding{pass("FW-ON", "network", "Pare-feu Windows actif sur tous les profils")}
+	return jugerPareFeu(out)
 }
 
 func winUAC(ctx *engine.Context) []model.Finding {
@@ -213,72 +206,25 @@ func winRDP(ctx *engine.Context) []model.Finding {
 }
 
 func winBitLocker(ctx *engine.Context) []model.Finding {
-	out, err := runCmd(15*time.Second, "manage-bde", "-status", "C:")
-	if err != nil || out == "" {
-		return []model.Finding{info("BL-UNKNOWN", "disk",
-			"État de BitLocker illisible", "Relancer avec des privilèges élevés pour vérifier le chiffrement du disque.")}
+	lecteur := os.Getenv("SystemDrive")
+	if lecteur == "" {
+		lecteur = "C:"
 	}
-	low := lower(out)
-	if strings.Contains(low, "protection on") {
-		return []model.Finding{pass("BL-ON", "disk", "BitLocker actif sur C:")}
+	out, err := psTypee(30*time.Second, `Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume | ForEach-Object { "$($_.DriveLetter)|$($_.ProtectionStatus)|$($_.ConversionStatus)" }`)
+	if err != nil {
+		return []model.Finding{errFinding("BL-UNKNOWN", "disk", "État de BitLocker illisible",
+			"Windows réserve cette lecture aux administrateurs. Relancer avec des privilèges élevés pour vérifier le chiffrement du disque.")}
 	}
-	return []model.Finding{fail("BL-OFF", "disk",
-		"Disque système non chiffré par BitLocker", model.SevMedium,
-		"Un disque non chiffré livre toutes les données en cas de perte ou de vol de la machine.",
-		"Activer BitLocker sur C:.")}
+	return jugerBitLocker(out, lecteur)
 }
 
 func winPorts(ctx *engine.Context) []model.Finding {
-	out, err := runCmd(15*time.Second, "netstat", "-ano", "-p", "tcp")
+	out, err := psTypee(30*time.Second, `Get-NetTCPConnection -State Listen | ForEach-Object { "$($_.LocalAddress)|$($_.LocalPort)" }`)
 	if err != nil {
-		return []model.Finding{info("NET-UNKNOWN", "network", "Ports en écoute illisibles", err.Error())}
+		return []model.Finding{errFinding("NET-UNKNOWN", "network", "Ports en écoute illisibles",
+			"Get-NetTCPConnection a échoué : "+err.Error())}
 	}
-	risky := map[string]struct {
-		sev   model.Severity
-		label string
-	}{
-		"3389": {model.SevMedium, "RDP"},
-		"445":  {model.SevMedium, "SMB"},
-		"23":   {model.SevHigh, "telnet"},
-		"21":   {model.SevMedium, "ftp"},
-		"5985": {model.SevMedium, "WinRM (HTTP)"},
-	}
-	var inventory []string
-	var findings []model.Finding
-	seen := map[string]bool{}
-	for _, l := range strings.Split(out, "\n") {
-		if !strings.Contains(l, "LISTENING") {
-			continue
-		}
-		f := strings.Fields(l)
-		if len(f) < 2 {
-			continue
-		}
-		local := f[1]
-		colon := strings.LastIndex(local, ":")
-		if colon < 0 {
-			continue
-		}
-		addr, port := local[:colon], local[colon+1:]
-		allIf := addr == "0.0.0.0" || addr == "[::]"
-		scope := "locale"
-		if allIf {
-			scope = "toutes interfaces"
-		}
-		inventory = append(inventory, fmt.Sprintf("tcp/%s (%s)", port, scope))
-		if r, ok := risky[port]; ok && allIf && !seen[port] {
-			seen[port] = true
-			findings = append(findings, fail("NET-PORT-TCP-"+port, "network",
-				fmt.Sprintf("%s (port %s) exposé sur toutes les interfaces", r.label, port),
-				r.sev, "Joignable depuis n'importe quel réseau.", "Restreindre par pare-feu ou désactiver le service."))
-		}
-	}
-	sort.Strings(inventory)
-	inventory = uniqueStrings(inventory)
-	findings = append(findings, info("NET-LISTEN", "network",
-		fmt.Sprintf("%d socket(s) TCP en écoute", len(inventory)),
-		"Vérifier que chaque port ouvert est attendu.", capEvidence(inventory)...))
-	return findings
+	return jugerPorts(out)
 }
 
 // extractExePath pulls the executable path out of a `reg query` output line of
@@ -407,27 +353,18 @@ func winStartup(ctx *engine.Context) []model.Finding {
 }
 
 func winTasks(ctx *engine.Context) []model.Finding {
-	out, err := runCmd(30*time.Second, "schtasks", "/query", "/fo", "LIST", "/v")
-	if err != nil || out == "" {
-		return []model.Finding{info("TASK-UNKNOWN", "persistence", "Tâches planifiées non énumérables", "")}
+	// Seules les actions qui lancent un programme sont lues. Les autres activent
+	// un composant COM déjà enregistré et n'ont pas de ligne de commande.
+	out, err := psTypee(60*time.Second, `Get-ScheduledTask | ForEach-Object { $t = $_; foreach ($a in $t.Actions) { if ($a.Execute) { (@("$($t.TaskPath)$($t.TaskName)", $a.Execute, $a.Arguments) | ForEach-Object { "$_" -replace '[\x00-\x1f]', ' ' }) -join [char]9 } } }`)
+	if err != nil {
+		return []model.Finding{errFinding("TASK-UNKNOWN", "persistence", "Tâches planifiées non énumérables",
+			"Get-ScheduledTask a échoué : "+err.Error())}
 	}
-	var suspicious []string
-	for _, l := range strings.Split(out, "\n") {
-		ll := strings.TrimSpace(l)
-		if !strings.HasPrefix(lower(ll), "task to run:") {
-			continue
-		}
-		if containsAny(lower(ll), winSuspicious...) {
-			suspicious = append(suspicious, trunc(ll, 140))
-		}
+	racine := os.Getenv("SystemRoot")
+	if racine == "" {
+		racine = `C:\Windows`
 	}
-	if len(suspicious) > 0 {
-		return []model.Finding{fail("TASK-SUSP", "persistence",
-			"Action(s) de tâche planifiée suspecte(s)", model.SevHigh,
-			"Les tâches planifiées sont un moyen de persistance courant et tenace.",
-			"Inspecter chacune avec schtasks /query /tn <nom> /v.", capEvidence(suspicious)...)}
-	}
-	return []model.Finding{pass("TASK-OK", "persistence", "Aucune tâche planifiée manifestement suspecte")}
+	return jugerTaches(out, systemeWindows{racine: racine, variable: os.Getenv, existe: fileExists}, verifySignatures)
 }
 
 func winAdmins(ctx *engine.Context) []model.Finding {

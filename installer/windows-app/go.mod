@@ -6,7 +6,7 @@
 // outil qui sert justement a auditer, cette promesse compte.
 module github.com/terrypsv/Argus/installer/windows-app
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/wailsapp/wails/v2 v2.17.1

@@ -29,7 +29,7 @@ const (
 var watchedInventories = map[string]bool{
 	"NET-LISTEN": true, "RUN-INV": true, "RUN-SIGNED": true, "RUN-SUSP": true,
 	"SUID-INV": true, "SUID-SUSP": true, "LA-INV": true, "LA-SUSP": true,
-	"TASK-SUSP": true, "CRON-SUSP": true, "SVC-SUSP": true,
+	"TASK-SUSP": true, "TASK-SIGNED": true, "CRON-SUSP": true, "SVC-SUSP": true,
 	"PROC-DELETED": true, "PROC-TEMPEXEC": true, "PROC-MEMFD": true,
 	"ADM-LIST": true, "ACC-UID0": true, "INTEG-CHANGED": true, "KEXT-3RD": true,
 	"CERT-ROOT-INV": true, "CERT-LOCAL": true, "CERT-INTERCEPT": true,
