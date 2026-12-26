@@ -41,6 +41,9 @@ de version décrit une conséquence.
   quelques-uns (#106).
 - Un fichier de la référence illisible, un parcours de disque interrompu et des
   processus non lus sont déclarés, avec leur nombre (#106).
+- Sous Linux, le parcours s'arrête à 400 000 fichiers, et `/var`, `/tmp` et
+  `/dev/shm` venaient en dernier. Sur une machine bien remplie, ils n'étaient
+  jamais examinés. Ils passent désormais en premier (#106).
 - Sur un Windows qui n'est pas en anglais, le pare-feu était déclaré actif et
   les tâches planifiées saines sans avoir été lus, et un disque protégé par
   BitLocker passait pour non chiffré. Argus lit désormais des valeurs typées,

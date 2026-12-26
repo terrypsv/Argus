@@ -323,7 +323,10 @@ func scanRoots(ctx *engine.Context) []string {
 	if len(ctx.Config.ScanRoots) > 0 {
 		return ctx.Config.ScanRoots
 	}
-	return []string{"/usr", "/bin", "/sbin", "/etc", "/opt", "/home", "/var", "/tmp", "/dev/shm", "/run"}
+	// L'ordre compte: le parcours s'arrête à sa limite. Les emplacements que tout
+	// le monde peut écrire sont petits et portent le plus de signal, ils passent
+	// en premier. /home, souvent énorme, passe en dernier.
+	return []string{"/tmp", "/dev/shm", "/run", "/etc", "/var", "/opt", "/bin", "/sbin", "/usr", "/home"}
 }
 
 func suspiciousLocation(path string) bool {
