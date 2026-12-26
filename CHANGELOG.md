@@ -17,16 +17,34 @@ de version décrit une conséquence.
   dépendances, golang.org/x/crypto, x/net, x/sys, x/text et echo, quittent les
   versions touchées par des vulnérabilités connues, et govulncheck ne signale
   plus rien dans les trois modules du dépôt (#129).
-- Les trois modules exigent Go 1.27.4. Les versions 1.27 précédentes portent une
-  faille de net/http, GO-2026-6859, que govulncheck dit atteinte par le serveur
-  local qui affiche le rapport dans le navigateur (#129).
+- Les trois modules exigent Go 1.27.5. Les versions 1.27 précédentes portent des
+  failles de net/http et d'encoding/json, GO-2026-6859, GO-2026-7052 et
+  GO-2026-7038, que govulncheck dit atteintes par le serveur local qui affiche
+  le rapport et par la lecture des rapports (#129).
 - Les actions de la vérification continue sont épinglées par empreinte de
   commit, comme celles de la publication. Une étiquette déplacée vers un autre
   code ne change plus ce qui s'exécute (#102).
 
+### Corrigé
+
+- Sur un Windows qui n'est pas en anglais, le pare-feu était déclaré actif et
+  les tâches planifiées saines sans avoir été lus, et un disque protégé par
+  BitLocker passait pour non chiffré. Argus lit désormais des valeurs typées,
+  indépendantes de la langue, et une réponse qu'il ne reconnaît pas devient une
+  erreur de contrôle au lieu d'une réussite (#104).
+- Une tâche planifiée est jugée sur ce qu'elle exécute. Les DLL de Windows
+  lancées par rundll32 ne sont plus suspectes, un programme signé en emplacement
+  modifiable est listé à part, et un interpréteur signé ne vaut plus caution
+  (#104, #105).
+- Les ports en écoute sous Windows couvrent aussi IPv6, et un port ouvert sur une
+  seule adresse du réseau n'est plus dit local. La première comparaison avec un
+  rapport plus ancien montrera ces lignes comme apparues (#104, #119).
+- Le rapport dans le navigateur rangeait tous les ports sous « Boucle locale
+  seulement », y compris ceux que le réseau peut joindre (#140).
+
 ### Modifié
 
-- Argus est compilé avec Go 1.27.4, la version maintenue. macOS 13 Ventura
+- Argus est compilé avec Go 1.27.5, la version maintenue. macOS 13 Ventura
   devient le minimum (#129).
 - Un binaire compilé à la main dit de quel code il vient. `argus version` et
   les rapports portent la version que Go tire de Git, l'étiquette ou le commit,

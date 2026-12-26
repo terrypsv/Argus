@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/terrypsv/Argus/internal/engine"
 	"github.com/terrypsv/Argus/internal/model"
@@ -198,6 +199,10 @@ func capEvidence(s []string) []string {
 func trunc(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	// Reculer jusqu'au début d'un caractère, pour ne pas en couper un en deux.
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "\u2026"
 }

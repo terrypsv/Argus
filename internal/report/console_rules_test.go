@@ -64,6 +64,7 @@ func TestExposureSplitSepareLeDistantDuLocal(t *testing.T) {
 		ID: "NET-LISTEN", Evidence: []string{
 			"tcp/22 (toutes interfaces)",
 			"tcp/80 (all interfaces)",
+			"tcp/139 (une interface)",
 			"tcp/631 (127.0.0.1)",
 			"tcp/5432 (localhost)",
 		},
@@ -73,8 +74,8 @@ func TestExposureSplitSepareLeDistantDuLocal(t *testing.T) {
 	if !ok {
 		t.Fatal("des sockets existent, le partage doit s'appliquer")
 	}
-	if open != 2 {
-		t.Errorf("joignables = %d, want 2", open)
+	if open != 3 {
+		t.Errorf("joignables = %d, want 3", open)
 	}
 	if local != 2 {
 		t.Errorf("locaux = %d, want 2", local)

@@ -443,7 +443,7 @@
       var m = /^(tcp6?|udp6?)\/(\d+)\s*\((.+)\)\s*$/.exec(line.trim());
       if (!m){ return; }
       var entry = { proto: m[1], port: parseInt(m[2], 10), scope: m[3] };
-      (/all interfaces/i.test(entry.scope) ? open : local).push(entry);
+      (/toutes interfaces|une interface|all interfaces/i.test(entry.scope) ? open : local).push(entry);
     });
     if (!open.length && !local.length){ return; }
 

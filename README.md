@@ -220,7 +220,7 @@ xattr -d com.apple.quarantine argus-macos-arm64
 ### Compilation depuis les sources
 
 Argus a besoin de la [chaîne d'outils Go](https://go.dev/dl/) déclarée dans
-`go.mod`, Go 1.27.4 ou plus récent. Aucune autre dépendance, aucun `go get`,
+`go.mod`, Go 1.27.5 ou plus récent. Aucune autre dépendance, aucun `go get`,
 fonctionne hors ligne.
 
 ```bash
