@@ -615,7 +615,7 @@ func ecrireEntreeDesinstallation(dir, version, cheminMaint string, avecConsole b
 	valeurs := map[string]string{
 		"DisplayName":     AppName,
 		"DisplayVersion":  version,
-		"Publisher":       "Steelveil",
+		"Publisher":       "Terry PASSAVE",
 		"InstallLocation": dir,
 		"DisplayIcon":     icone,
 		"UninstallString": `"` + cheminMaint + `" --desinstaller`,

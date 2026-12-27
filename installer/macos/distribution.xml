@@ -4,8 +4,8 @@
 
   La structure reste celle d'Apple, avec ses etapes et ses boutons: c'est ce que
   tout le monde connait sur ce systeme, et un installeur exotique y serait plus
-  suspect qu'accueillant. On y pose la marque Steelveil, le texte d'accueil et
-  la suite a donner apres l'installation.
+  suspect qu'accueillant. On y pose un symbole, le texte d'accueil et la
+  suite a donner apres l'installation.
 
   background-darkAqua est indispensable: sans lui, l'image ne s'affiche pas du
   tout quand le systeme est en mode sombre.
@@ -14,7 +14,7 @@
 -->
 <installer-gui-script minSpecVersion="2">
     <title>Argus</title>
-    <organization>com.steelveil</organization>
+    <organization>com.terrypsv</organization>
 
     <background          file="background.png"      alignment="bottomleft" scaling="none"/>
     <background-darkAqua file="background-dark.png" alignment="bottomleft" scaling="none"/>
@@ -27,12 +27,12 @@
 
     <choices-outline>
         <line choice="default">
-            <line choice="com.steelveil.argus"/>
+            <line choice="com.terrypsv.argus"/>
         </line>
     </choices-outline>
     <choice id="default"/>
-    <choice id="com.steelveil.argus" visible="false">
-        <pkg-ref id="com.steelveil.argus"/>
+    <choice id="com.terrypsv.argus" visible="false">
+        <pkg-ref id="com.terrypsv.argus"/>
     </choice>
-    <pkg-ref id="com.steelveil.argus" version="__VERSION__">argus-component.pkg</pkg-ref>
+    <pkg-ref id="com.terrypsv.argus" version="__VERSION__">argus-component.pkg</pkg-ref>
 </installer-gui-script>

@@ -74,6 +74,9 @@ de version décrit une conséquence.
   les rapports portent la version que Go tire de Git, l'étiquette ou le commit,
   suivie de `+dirty` si la copie de travail était modifiée, au lieu de `dev`.
   Un dossier d'audit cite ainsi une version vérifiable (#52).
+- Les installeurs Windows et macOS, la console et la page de manuel affichent
+  Terry PASSAVE comme éditeur. L'identifiant du paquet macOS change en
+  conséquence, et le désinstalleur retire aussi les versions précédentes.
 - La vérification continue peut se lancer à la main, pour le cas où GitHub ne
   la déclenche pas sur une demande de fusion.
 
