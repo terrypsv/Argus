@@ -195,29 +195,6 @@ func ardActive() (bool, string) {
 	return false, ""
 }
 
-// launchdEnabled reads a service's state out of "launchctl print-disabled".
-//
-// The output is a disabled-list, and its spelling changed: older macOS printed
-// "=> false" for a service that is not disabled, current macOS prints
-// "=> enabled". Reading only one of the two silently reports every service as
-// off, which is how Screen Sharing went unnoticed while it was listening on
-// port 5900.
-func launchdEnabled(out, label string) (enabled bool, known bool) {
-	for _, l := range strings.Split(out, "\n") {
-		if !strings.Contains(l, label) {
-			continue
-		}
-		low := strings.ToLower(l)
-		switch {
-		case strings.Contains(low, "=> enabled"), strings.Contains(low, "=> false"):
-			return true, true
-		case strings.Contains(low, "=> disabled"), strings.Contains(low, "=> true"):
-			return false, true
-		}
-	}
-	return false, false
-}
-
 // macSSHConfig reads sshd_config for the settings that matter most. It mirrors
 // the Linux checks so the same finding IDs mean the same thing on both.
 func macSSHConfig() []model.Finding {

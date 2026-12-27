@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -137,31 +136,7 @@ func macPorts(ctx *engine.Context) []model.Finding {
 			"netstat n'a pas renvoyé de table exploitable. Rien n'est affirmé sur les ports ouverts.")}
 	}
 
-	risky := map[int]struct {
-		sev   model.Severity
-		label string
-	}{
-		23:   {model.SevHigh, "telnet"},
-		21:   {model.SevMedium, "ftp"},
-		5900: {model.SevMedium, "VNC, partage d'écran"},
-		445:  {model.SevMedium, "SMB"},
-	}
-
-	var inventory []string
-	var findings []model.Finding
-	seen := map[int]bool{}
-	for _, s := range sockets {
-		port, allIf := s.port, s.portee == "toutes interfaces"
-		inventory = append(inventory, fmt.Sprintf("tcp/%d (%s)", port, s.portee))
-		if r, ok := risky[port]; ok && allIf && !seen[port] {
-			seen[port] = true
-			findings = append(findings, fail(fmt.Sprintf("NET-PORT-TCP-%d", port), "network",
-				fmt.Sprintf("%s (port %d) exposé sur toutes les interfaces", r.label, port),
-				r.sev, "Joignable depuis n'importe quel réseau.", "Restreindre par pare-feu ou désactiver le service."))
-		}
-	}
-	sort.Strings(inventory)
-	dedup := uniqueStrings(inventory)
+	findings, dedup := jugerSockets(sockets)
 	findings = append(findings, info("NET-LISTEN", "network",
 		fmt.Sprintf("%d socket(s) TCP en écoute", len(dedup)),
 		"Vérifier que chaque port ouvert est attendu.", capEvidence(dedup)...))

@@ -100,24 +100,10 @@ func jugerBitLocker(sortie, lecteur string) []model.Finding {
 		"Windows n'a pas rendu l'état de protection de "+lecteur+".")}
 }
 
-// portsARisque associe un port à la gravité de son exposition.
-var portsARisque = map[int]struct {
-	gravite model.Severity
-	nom     string
-}{
-	3389: {model.SevMedium, "RDP"},
-	445:  {model.SevMedium, "SMB"},
-	23:   {model.SevHigh, "telnet"},
-	21:   {model.SevMedium, "ftp"},
-	5985: {model.SevMedium, "WinRM (HTTP)"},
-}
-
 // jugerPorts lit des lignes "adresse|port" pour les sockets TCP en écoute, en
 // IPv4 comme en IPv6.
 func jugerPorts(sortie string) []model.Finding {
-	var inventaire []string
-	var res []model.Finding
-	signales := map[int]bool{}
+	var sockets []socketEcoute
 
 	for _, l := range strings.Split(sortie, "\n") {
 		l = strings.TrimSpace(l)
@@ -132,30 +118,14 @@ func jugerPorts(sortie string) []model.Finding {
 				fmt.Sprintf("Ligne non reconnue : %q.", trunc(l, 80)))}
 		}
 
-		portee := "une interface"
-		switch {
-		case ip.IsUnspecified():
-			portee = "toutes interfaces"
-		case ip.Unmap().IsLoopback():
-			portee = "locale"
-		}
-		inventaire = append(inventaire, fmt.Sprintf("tcp/%d (%s)", port, portee))
-
-		if r, ok := portsARisque[port]; ok && ip.IsUnspecified() && !signales[port] {
-			signales[port] = true
-			res = append(res, fail(fmt.Sprintf("NET-PORT-TCP-%d", port), "network",
-				fmt.Sprintf("%s (port %d) exposé sur toutes les interfaces", r.nom, port),
-				r.gravite, "Joignable depuis n'importe quel réseau.",
-				"Restreindre par pare-feu ou désactiver le service."))
-		}
+		sockets = append(sockets, socketEcoute{"tcp", port, porteeDe(ip)})
 	}
-	if len(inventaire) == 0 {
+	if len(sockets) == 0 {
 		return []model.Finding{errFinding("NET-UNKNOWN", "network", "Ports en écoute illisibles",
 			"Windows n'a rendu aucun socket en écoute, ce qui n'arrive pas sur un système en marche.")}
 	}
 
-	sort.Strings(inventaire)
-	inventaire = uniqueStrings(inventaire)
+	res, inventaire := jugerSockets(sockets)
 	return append(res, info("NET-LISTEN", "network",
 		fmt.Sprintf("%d socket(s) TCP en écoute", len(inventaire)),
 		"Vérifier que chaque port ouvert est attendu.", capEvidence(inventaire)...))
