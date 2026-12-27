@@ -44,6 +44,13 @@ de version décrit une conséquence.
 - Sous Linux, le parcours s'arrête à 400 000 fichiers, et `/var`, `/tmp` et
   `/dev/shm` venaient en dernier. Sur une machine bien remplie, ils n'étaient
   jamais examinés. Ils passent désormais en premier (#106).
+- Sous macOS sans droits d'administration, Argus ne voyait que les ports ouverts
+  par l'utilisateur, et un SSH joignable du réseau n'apparaissait nulle part. Il
+  lit maintenant tous les ports, et l'état de Remote Login (#106).
+- Un dossier partagé de machine virtuelle était annoncé saturé à plusieurs
+  millions de pour cent sous macOS. Sous Linux, les volumes chiffrés ou LVM,
+  sous `/dev/mapper`, étaient écartés de l'occupation des disques.
+- Un profil Firefox sans extension n'est plus annoncé illisible.
 - Sur un Windows qui n'est pas en anglais, le pare-feu était déclaré actif et
   les tâches planifiées saines sans avoir été lus, et un disque protégé par
   BitLocker passait pour non chiffré. Argus lit désormais des valeurs typées,

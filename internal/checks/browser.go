@@ -333,9 +333,11 @@ func readFirefoxExtensions(root string) ([]extension, bool) {
 		}
 		dir := filepath.Join(root, profile.Name(), "extensions")
 		files, err := os.ReadDir(dir)
-		if err != nil {
+		if err != nil && !os.IsNotExist(err) {
 			continue
 		}
+		// Firefox ne crée ce dossier qu'à la première extension: son absence
+		// est une réponse, pas un refus.
 		read = true
 		for _, f := range files {
 			if f.IsDir() || !strings.HasSuffix(strings.ToLower(f.Name()), ".xpi") {

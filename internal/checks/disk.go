@@ -66,14 +66,6 @@ func diskUsageCheck(ctx *engine.Context) []model.Finding {
 	return out
 }
 
-// pseudoFilesystems never reflect real storage pressure. devfs and the autofs
-// maps report 100% by construction, and a VM shared folder reports the host's
-// disk, not this machine's.
-var pseudoFilesystems = []string{
-	"tmpfs", "devtmpfs", "devfs", "udev", "overlay", "squashfs",
-	"autofs", "map", "vmhgfs", "fuse.gvfsd", "none",
-}
-
 // readOnlyMounts lists mount points that cannot be written to. A read-only
 // filesystem sitting at 100% is normal by definition, not a warning: an
 // installer image or a sealed system volume is *supposed* to be full.
@@ -123,22 +115,6 @@ func isReadOnlyOpts(opts string) bool {
 	return false
 }
 
-// mountPointOf recovers the "Mounted on" column from a df line. It cannot be
-// read with strings.Fields because mount points contain spaces: on a VMware
-// guest, "/Volumes/VMware Shared Folders" was being reported as a filesystem
-// called "/Volumes/VMware", which does not exist.
-func mountPointOf(line string, fields []string) string {
-	idx := 0
-	for k := 0; k < 5 && k < len(fields); k++ {
-		j := strings.Index(line[idx:], fields[k])
-		if j < 0 {
-			return fields[len(fields)-1]
-		}
-		idx += j + len(fields[k])
-	}
-	return strings.TrimSpace(line[idx:])
-}
-
 func unixVolumes() []volume {
 	out, err := runCmd(10*time.Second, "df", "-kP")
 	if err != nil {
@@ -151,18 +127,10 @@ func unixVolumes() []volume {
 		if i == 0 {
 			continue // header
 		}
-		f := strings.Fields(l)
-		if len(f) < 6 {
+		source, mount, n, ok := lireLigneDF(l)
+		if !ok || volumeSynthetique(source) {
 			continue
 		}
-		if containsAny(strings.ToLower(f[0]), pseudoFilesystems...) {
-			continue
-		}
-		n, err := strconv.Atoi(strings.TrimSuffix(f[4], "%"))
-		if err != nil {
-			continue
-		}
-		mount := mountPointOf(l, f)
 		vols = append(vols, volume{name: mount, pctUsed: n, readOnly: ro[mount]})
 	}
 	return vols
