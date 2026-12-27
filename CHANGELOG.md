@@ -26,6 +26,10 @@ de version décrit une conséquence.
 - Les actions de la vérification continue sont épinglées par empreinte de
   commit, comme celles de la publication. Une étiquette déplacée vers un autre
   code ne change plus ce qui s'exécute (#102).
+- Chaque demande de fusion passe govulncheck, staticcheck et gosec sur les trois
+  modules, le principal étant analysé pour Linux, macOS et Windows. L'analyse
+  repasse chaque semaine. Un signalement bloque, et les exceptions sont écrites avec leur raison dans `.github/gosec.json`
+  (#130).
 
 ### Ajouté
 
@@ -42,6 +46,9 @@ de version décrit une conséquence.
 
 ### Corrigé
 
+- `argus diff --json` pouvait annoncer la comparaison écrite alors que la
+  fermeture du fichier avait échoué, sur un disque plein par exemple. L'erreur
+  est signalée, avec le code de sortie 1 (#130).
 - `argus diff` annonçait comme résolu un écart que l'analyse suivante n'avait pas
   pu relire, faute de droits par exemple. Il signale désormais le contrôle devenu
   aveugle. La première comparaison avec un rapport plus ancien peut en montrer

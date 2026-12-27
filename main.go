@@ -372,7 +372,10 @@ func runDiff() int {
 			return 1
 		}
 		err = report.JSONDiff(f, d)
-		f.Close()
+		// Un disque plein peut ne se dire qu'à la fermeture.
+		if errFermeture := f.Close(); err == nil {
+			err = errFermeture
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "écriture impossible de %s: %v\n", *sortieJSON, err)
 			return 1
