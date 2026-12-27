@@ -69,7 +69,7 @@ func Markdown(w io.Writer, rep model.Report) {
 		fmt.Fprintf(w, "_No open issues._\n\n")
 	}
 	for _, c := range cats {
-		fmt.Fprintf(w, "### %s\n\n", strings.Title(c))
+		fmt.Fprintf(w, "### %s\n\n", titreCategorie(c))
 		for _, f := range byCat[c] {
 			fmt.Fprintf(w, "#### `[%s]` %s\n\n", f.Severity.String(), f.Title)
 			fmt.Fprintf(w, "- **ID:** `%s`\n", f.ID)
@@ -159,4 +159,12 @@ func coverageCell(a model.AxisScore) string {
 		return "not recorded"
 	}
 	return fmt.Sprintf("%d / %d controls", a.Evaluated, a.Controls)
+}
+
+// titreCategorie met une majuscule au nom d'une catégorie, un mot ASCII du code.
+func titreCategorie(c string) string {
+	if c == "" {
+		return c
+	}
+	return strings.ToUpper(c[:1]) + c[1:]
 }

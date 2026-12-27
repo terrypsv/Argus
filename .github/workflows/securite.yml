@@ -1,0 +1,112 @@
+# Analyse de securite du code et des dependances d'Argus.
+#
+# Un outil d'audit doit tenir sur lui-meme ce qu'il exige des autres. Ce
+# fichier est separe de verification.yml parce qu'il a une raison de plus de se
+# lancer: une vulnerabilite peut etre publiee sans que le code ait change, d'ou
+# le passage hebdomadaire.
+#
+# Tout tourne sous Linux. Les fichiers propres a Windows et a macOS sont
+# analyses en fixant GOOS: ces outils lisent le code, ils ne l'executent pas.
+#
+# Aucune action tierce n'est ajoutee. Les outils sont installes par go install a
+# une version fixe, que la base d'empreintes de Go (sum.golang.org) verifie.
+#
+# Un signalement fait echouer la tache. Les exceptions de gosec sont dans
+# .github/gosec.json, par fichier et par regle, chacune avec sa raison.
+name: securite
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CGO_ENABLED: '0'
+
+jobs:
+  analyse:
+    name: Vulnerabilites et analyse statique
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # govulncheck juge la bibliotheque standard du Go qui l'execute. Il doit
+      # donc tourner avec la version declaree, celle des binaires publies.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            cmd/argus-console/go.sum
+            installer/windows-app/go.sum
+
+      - name: outils
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+
+      # L'installeur embarque deux programmes que seule la publication compile.
+      # Des fichiers vides suffisent a l'analyser, et ils ne sont jamais publies.
+      - name: charge factice de l'installeur
+        run: touch installer/windows-app/payload/argus.exe installer/windows-app/payload/argus-console.exe
+
+      - name: dependances a jour et intactes
+        run: |
+          for module in . cmd/argus-console installer/windows-app; do
+            echo "=== $module ==="
+            (cd "$module" && go mod tidy -diff && go mod verify)
+          done
+
+      # Ces deux modules n'etaient compiles qu'a la publication.
+      - name: compilation de la console et de l'installeur
+        env:
+          GOOS: windows
+        run: |
+          for module in cmd/argus-console installer/windows-app; do
+            echo "=== $module ==="
+            (cd "$module" && go vet -tags desktop,production ./... && go build -tags desktop,production -o /dev/null .)
+          done
+
+      - name: govulncheck
+        if: ${{ !cancelled() }}
+        run: |
+          for systeme in linux darwin windows; do
+            echo "=== racine, $systeme ==="
+            GOOS="$systeme" govulncheck ./...
+          done
+          for module in cmd/argus-console installer/windows-app; do
+            echo "=== $module ==="
+            (cd "$module" && GOOS=windows govulncheck -tags desktop,production ./...)
+          done
+
+      # La matrice fusionne les trois systemes: une fonction qui ne sert que
+      # sous macOS n'est pas dite inutile parce que Linux ne l'appelle pas.
+      - name: staticcheck
+        if: ${{ !cancelled() }}
+        run: |
+          printf '%s\n' 'linux: GOOS=linux' 'macos: GOOS=darwin' 'windows: GOOS=windows' | staticcheck -matrix ./...
+          for module in cmd/argus-console installer/windows-app; do
+            echo "=== $module ==="
+            (cd "$module" && GOOS=windows staticcheck -tags desktop,production ./...)
+          done
+
+      - name: gosec
+        if: ${{ !cancelled() }}
+        run: |
+          for systeme in linux darwin windows; do
+            echo "=== $systeme ==="
+            GOOS="$systeme" gosec -quiet -conf .github/gosec.json -nosec-require-rules -nosec-require-justification ./...
+          done
