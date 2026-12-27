@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -192,7 +194,7 @@ func integrityCheck(ctx *engine.Context) []model.Finding {
 	path := ctx.Config.BaselinePath
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return []model.Finding{info("INTEG-NOBASE", cat,
+		return []model.Finding{nonEvalue("INTEG-NOBASE", cat,
 			"Aucune référence d'intégrité enregistrée",
 			fmt.Sprintf("Lancer d'abord argus baseline pour enregistrer les empreintes de confiance des fichiers critiques (cherché dans %s).", path))}
 	}
@@ -203,7 +205,7 @@ func integrityCheck(ctx *engine.Context) []model.Finding {
 	}
 
 	var findings []model.Finding
-	var changed, missing []string
+	var changed, missing, unread []string
 	paths := make([]string, 0, len(b.Files))
 	for p := range b.Files {
 		paths = append(paths, p)
@@ -212,12 +214,13 @@ func integrityCheck(ctx *engine.Context) []model.Finding {
 
 	for _, p := range paths {
 		want := b.Files[p]
-		if !fileExists(p) {
+		got, err := hashFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
 			missing = append(missing, p)
 			continue
 		}
-		got, err := hashFile(p)
 		if err != nil {
+			unread = append(unread, p)
 			continue
 		}
 		if got != want {
@@ -235,6 +238,12 @@ func integrityCheck(ctx *engine.Context) []model.Finding {
 			"Des fichiers présents lors de la prise de référence ont disparu.",
 			"Vérifier si la suppression était intentionnelle.",
 			missing...))
+	}
+	if len(unread) > 0 {
+		findings = append(findings, nonEvalue("INTEG-UNREAD", cat,
+			fmt.Sprintf("%d fichier(s) de la référence illisible(s)", len(unread)),
+			"Leur contenu n'a pas pu être comparé à la référence. Relancer avec des privilèges élevés.",
+			capEvidence(unread)...))
 	}
 	if len(findings) == 0 {
 		findings = append(findings, pass("INTEG-OK", cat,

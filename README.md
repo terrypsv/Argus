@@ -134,9 +134,15 @@ Quelques détails de conception qui évitent le bruit :
 - La configuration SSH n'est pénalisée que si `sshd` tourne réellement.
 
 Chaque contrôle est isolé : un contrôle qui échoue ou qui se heurte à un refus
-de permission n'interrompt jamais l'analyse, et se déclare en erreur plutôt que
-de compter comme réussi. Une zone non vérifiée ne doit jamais se lire comme un
-résultat propre.
+de permission n'interrompt jamais l'analyse, et se déclare non évalué plutôt
+que de compter comme réussi. Une zone non vérifiée ne doit jamais se lire comme
+un résultat propre.
+
+Chaque note est donc accompagnée de sa **couverture**, le nombre de contrôles
+menés en entier sur le nombre de contrôles de l'axe, et le rapport liste ceux qui
+manquent avec la raison : droits insuffisants, option non demandée, référence
+absente, panne. Le verdict précise « dans ce qui a pu être vérifié » tant que
+l'axe intégrité n'est pas couvert en entier.
 
 ---
 
@@ -320,6 +326,7 @@ sudo ./argus scan --out ./rapports
 | `--brief` | Une ligne analysable au lieu du rapport complet. |
 | `--fail-under <n>` | Code de sortie 2 si la note globale est inférieure à n. |
 | `--fail-under-integrity <n>` | Code de sortie 3 si la note d'intégrité est inférieure à n. |
+| `--max-unevaluated <n>` | Code de sortie 5 si plus de n contrôles n'ont pas pu être évalués. |
 
 En intégration continue, `--fail-under-integrity 100` est le seuil qui a du
 sens : il bloque le pipeline dès qu'un indicateur d'altération apparaît,
@@ -405,11 +412,12 @@ argus scan --json aujourdhui.json --quiet
 argus diff hier.json aujourdhui.json
 ```
 
-Les différences sont classées en six familles : **NOUVEAU** (un problème absent
+Les différences sont classées en sept familles : **NOUVEAU** (un problème absent
 de l'analyse précédente), **AGGRAVÉ** et **AMÉLIORÉ** (gravité modifiée),
 **APPARU** et **DISPARU** (ligne entrée ou sortie d'un inventaire surveillé),
-**RÉSOLU** (problème corrigé ou assumé). L'évolution des deux notes est affichée
-en tête.
+**RÉSOLU** (problème corrigé ou assumé) et **NON ÉVALUÉ** (contrôle qui ne répond
+plus, dont les écarts ne sont pas dits résolus). L'évolution des deux notes est
+affichée en tête.
 
 La partie qui compte est la comparaison des **inventaires**. Quand un attaquant
 s'installe, l'identifiant du constat ne change pas : `RUN-INV` reste `RUN-INV`,
@@ -537,7 +545,7 @@ cela.
 une valeur à filtrer plutôt qu'une page à lire :
 
 ```text
-host=ASUS-EB-TP hardening=86/B integrity=100/A open=2 accepted=0 errors=0 verdict="..."
+host=ASUS-EB-TP hardening=86/B integrity=100/A open=2 accepted=0 errors=0 unevaluated=1 verdict="..."
 ```
 
 Cette sortie reste en anglais : ce sont des clés destinées à des scripts, pas du

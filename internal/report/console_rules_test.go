@@ -179,9 +179,21 @@ func TestUnControleEnPanneResteVisible(t *testing.T) {
 	if !strings.Contains(sortie, "EXT-READ") {
 		t.Error("un controle en erreur doit apparaitre malgre sa gravite info")
 	}
-	// Alors qu'un info ordinaire, lui, est tu.
-	if strings.Contains(sortie, "INTEG-NOBASE") {
-		t.Error("un constat informatif sans erreur ne doit pas encombrer les ecarts")
+	// Un contrôle non mené a sa section, et n'est jamais dit réussi.
+	_, section, trouvee := strings.Cut(sortie, "[NON ÉVALUÉS")
+	if !trouvee || !strings.Contains(section, "INTEG-NOBASE") {
+		t.Error("un controle non evalue doit etre liste dans sa section")
+	}
+	if !strings.Contains(sortie, "Non évalués : 2") {
+		t.Error("le resume doit compter les controles non evalues")
+	}
+
+	// Alors qu'un inventaire ordinaire, lui, est tu.
+	rep := rapportDEssai()
+	rep.Findings = append(rep.Findings, model.Finding{ID: "DISK-INV", Category: "disk",
+		Title: "2 volumes", State: model.StateInfo, Passed: true})
+	if strings.Contains(rendre(rep), "DISK-INV") {
+		t.Error("un inventaire ne doit pas encombrer les ecarts")
 	}
 }
 

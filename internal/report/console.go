@@ -74,10 +74,7 @@ func Console(w io.Writer, rep model.Report, color bool) {
 	var lastCat string
 	printedFail := false
 	for _, f := range rep.Findings {
-		if f.Passed || f.Accepted != "" {
-			continue
-		}
-		if f.Severity == model.SevInfo && f.Err == "" {
+		if f.Status() != model.StateFailed || f.Accepted != "" {
 			continue
 		}
 		printedFail = true
@@ -89,6 +86,20 @@ func Console(w io.Writer, rep model.Report, color bool) {
 	}
 	if !printedFail {
 		fmt.Fprintf(w, "%s  Aucun écart ouvert. Une analyse propre n'est pas une preuve de sûreté.%s\n", p.green, p.reset)
+	}
+
+	// A control that could not run says nothing about the machine. It is listed
+	// so the reader knows what the scores above do not cover.
+	if blind := unevaluated(rep); len(blind) > 0 {
+		fmt.Fprintf(w, "\n%s[NON ÉVALUÉS - ni réussis, ni en échec, les notes n'en tiennent pas compte]%s\n", p.bold+p.cyan, p.reset)
+		for _, f := range blind {
+			fmt.Fprintf(w, "  %s?%s     %s  %s(%s)%s\n", p.cyan, p.reset, f.Title, p.gray, f.ID, p.reset)
+			for _, reason := range []string{f.Detail, f.Err} {
+				if reason != "" {
+					fmt.Fprintf(w, "        %s%s%s\n", p.gray, reason, p.reset)
+				}
+			}
+		}
 	}
 
 	// Accepted findings are still real problems. They are listed apart so a
@@ -104,9 +115,21 @@ func Console(w io.Writer, rep model.Report, color bool) {
 		}
 	}
 
-	fmt.Fprintf(w, "\n%sContrôles réussis : %d   |   Écarts ouverts : %d   |   Acceptés : %d   |   Erreurs : %d%s\n",
+	fmt.Fprintf(w, "\n%sContrôles réussis : %d   |   Écarts ouverts : %d   |   Acceptés : %d   |   Non évalués : %d, dont Erreurs : %d%s\n",
 		p.gray, rep.Counts["passed"], rep.Counts["failed"],
-		rep.Counts["accepted"], rep.Counts["errors"], p.reset)
+		rep.Counts["accepted"], len(unevaluated(rep)), rep.Counts["errors"], p.reset)
+}
+
+// unevaluated lists the controls that established nothing. It reads the findings
+// rather than the counters, so a report older than the counter is covered too.
+func unevaluated(rep model.Report) []model.Finding {
+	var out []model.Finding
+	for _, f := range rep.Findings {
+		if f.Status() == model.StateUnevaluated {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func printFinding(w io.Writer, p palette, f model.Finding) {
@@ -239,8 +262,12 @@ func gauge(w io.Writer, p palette, label string, a model.AxisScore,
 	}
 	line := string(cut) + strings.Repeat(" ", gaugeWidth-len(cut))
 
-	fmt.Fprintf(w, "  %s%-13s %s%3d/100  %s%s\n",
-		p.bold, label, colorOf(a.Score), a.Score, a.Grade, p.reset)
+	coverage := ""
+	if a.Controls > 0 {
+		coverage = fmt.Sprintf("   %s%d contrôle(s) sur %d mené(s) en entier%s", p.gray, a.Evaluated, a.Controls, p.reset)
+	}
+	fmt.Fprintf(w, "  %s%-13s %s%3d/100  %s%s%s\n",
+		p.bold, label, colorOf(a.Score), a.Score, a.Grade, p.reset, coverage)
 	fmt.Fprintf(w, "  %s[%s]%s\n", colorOf(a.Score), line, p.reset)
 
 	var items []string
@@ -308,11 +335,11 @@ func exposureSplit(rep model.Report) (open, local int, ok bool) {
 // Brief prints one parseable line. It exists for the scheduled-scan case: a
 // cron job wants a value it can grep and alert on, not a page it has to read.
 func Brief(w io.Writer, rep model.Report) {
-	fmt.Fprintf(w, "host=%s hardening=%d/%s integrity=%d/%s open=%d accepted=%d errors=%d verdict=%q\n",
+	fmt.Fprintf(w, "host=%s hardening=%d/%s integrity=%d/%s open=%d accepted=%d errors=%d unevaluated=%d verdict=%q\n",
 		rep.Host.Hostname,
 		rep.Hardening.Score, rep.Hardening.Grade,
 		rep.Integrity.Score, rep.Integrity.Grade,
-		rep.Counts["failed"], rep.Counts["accepted"], rep.Counts["errors"],
+		rep.Counts["failed"], rep.Counts["accepted"], rep.Counts["errors"], len(unevaluated(rep)),
 		rep.Verdict)
 }
 

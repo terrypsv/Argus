@@ -57,6 +57,11 @@ type AxisScore struct {
 	RawScore int    `json:"raw_score"` // what the score would be with no exceptions
 	RawGrade string `json:"raw_grade"`
 	Accepted int    `json:"accepted"` // findings neutralised by an exception
+	// Controls and Evaluated give the coverage behind the score: how many checks
+	// speak for this axis, and how many could be carried out in full. A report
+	// older than these fields has Controls at zero.
+	Controls  int `json:"controls"`
+	Evaluated int `json:"evaluated"`
 }
 
 // Severity ranks how serious a failed finding is.
@@ -149,6 +154,7 @@ type Finding struct {
 	Severity    Severity `json:"-"`                     // numeric severity
 	SeverityStr string   `json:"severity"`              // serialised label (set by Normalise)
 	Passed      bool     `json:"passed"`                // true = secure, false = issue
+	State       State    `json:"state,omitempty"`       // what the check established, see Status
 	Detail      string   `json:"detail,omitempty"`      // what was observed
 	Remediation string   `json:"remediation,omitempty"` // how to fix it
 	Evidence    []string `json:"evidence,omitempty"`    // raw supporting lines (paths, config, etc.)
@@ -164,6 +170,7 @@ type Finding struct {
 // Normalise fills serialisation-only fields. Call before marshalling.
 func (f *Finding) Normalise() {
 	f.SeverityStr = f.Severity.String()
+	f.State = f.Status()
 	if len(f.References) == 0 {
 		f.References = ReferencesFor(f.ID)
 	}

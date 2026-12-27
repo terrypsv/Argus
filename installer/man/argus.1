@@ -110,6 +110,11 @@ Sort en 2 si la note globale est inférieure à
 .BI \-\-fail\-under\-integrity " n"
 Sort en 3 si la note d'intégrité est inférieure à
 .IR n .
+.TP
+.BI \-\-max\-unevaluated " n"
+Sort en 5 si plus de
+.I n
+contrôles n'ont pas pu être évalués.
 
 .SH CODES DE SORTIE
 .TP
@@ -126,6 +131,10 @@ Note globale sous le seuil fixé par
 .B 3
 Note d'intégrité sous le seuil fixé par
 .BR \-\-fail\-under\-integrity .
+.TP
+.B 5
+Contrôles non évalués au-delà du seuil fixé par
+.BR \-\-max\-unevaluated .
 
 .SH ENVIRONNEMENT
 .TP

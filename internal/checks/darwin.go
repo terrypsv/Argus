@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -58,7 +57,7 @@ func macPrivilege(ctx *engine.Context) []model.Finding {
 func macSIP(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "csrutil", "status")
 	if err != nil {
-		return []model.Finding{info("SIP-UNKNOWN", "hardening", "État de System Integrity Protection illisible", "")}
+		return []model.Finding{errFinding("SIP-UNKNOWN", "hardening", "État de System Integrity Protection illisible", "csrutil a échoué : "+err.Error())}
 	}
 	if strings.Contains(strings.ToLower(out), "enabled") {
 		return []model.Finding{pass("SIP-ON", "hardening", "System Integrity Protection est actif")}
@@ -71,7 +70,7 @@ func macSIP(ctx *engine.Context) []model.Finding {
 func macGatekeeper(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "spctl", "--status")
 	if err != nil {
-		return []model.Finding{info("GK-UNKNOWN", "hardening", "État de Gatekeeper illisible", "")}
+		return []model.Finding{errFinding("GK-UNKNOWN", "hardening", "État de Gatekeeper illisible", "spctl a échoué : "+err.Error())}
 	}
 	if strings.Contains(strings.ToLower(out), "assessments enabled") {
 		return []model.Finding{pass("GK-ON", "hardening", "Gatekeeper est actif")}
@@ -84,7 +83,7 @@ func macGatekeeper(ctx *engine.Context) []model.Finding {
 func macFileVault(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "fdesetup", "status")
 	if err != nil {
-		return []model.Finding{info("FV-UNKNOWN", "disk", "État de FileVault illisible", "")}
+		return []model.Finding{errFinding("FV-UNKNOWN", "disk", "État de FileVault illisible", "fdesetup a échoué : "+err.Error())}
 	}
 	if strings.Contains(strings.ToLower(out), "filevault is on") {
 		return []model.Finding{pass("FV-ON", "disk", "Le chiffrement FileVault est actif")}
@@ -113,7 +112,7 @@ func macFirewall(ctx *engine.Context) []model.Finding {
 	out, err := runCmd(8*time.Second, "defaults", "read",
 		"/Library/Preferences/com.apple.alf", "globalstate")
 	if err != nil {
-		return []model.Finding{info("FW-UNKNOWN", "network", "État du pare-feu illisible",
+		return []model.Finding{errFinding("FW-UNKNOWN", "network", "État du pare-feu illisible",
 			"Ni socketfilterfw ni les préférences du système n'ont répondu. Rien n'est affirmé sur le pare-feu de cette machine.")}
 	}
 	if strings.TrimSpace(out) == "0" {
@@ -127,27 +126,15 @@ func macFirewall(ctx *engine.Context) []model.Finding {
 }
 
 func macPorts(ctx *engine.Context) []model.Finding {
-	// lsof exits non-zero both when it finds nothing and when it cannot read a
-	// filesystem, so an empty result from it proves nothing on its own. netstat
-	// is asked for a second opinion before any claim is made: announcing zero
-	// open ports because the enumeration failed is a false all-clear, which is
-	// worse than admitting the check did not run.
-	var out string
-	var ok bool
-	if cmdAvailable("lsof") {
-		if o, err := runCmd(15*time.Second, "lsof", "-nP", "-iTCP", "-sTCP:LISTEN"); err == nil && o != "" {
-			out, ok = o, true
-		}
-	}
-	if !ok && cmdAvailable("netstat") {
-		if o, err := runCmd(15*time.Second, "netstat", "-an", "-p", "tcp"); err == nil {
-			out, ok = o, true
-		}
-	}
-	if !ok {
+	// netstat lit la table du noyau et voit tous les sockets sans aucun droit.
+	// lsof ne montre à un utilisateur que les siens: un service ouvert au réseau
+	// par root n'apparaissait pas, et rien ne disait que la liste était partielle.
+	out, err := runCmd(15*time.Second, "netstat", "-anW", "-p", "tcp")
+	sockets, ok := lireNetstatMac(out)
+	if err != nil || !ok {
 		return []model.Finding{errFinding("NET-LISTEN", "network",
 			"Sockets en écoute non énumérables",
-			"Ni lsof ni netstat n'ont renvoyé de table exploitable. Rien n'est affirmé sur les ports ouverts. Relancer avec des privilèges suffisants.")}
+			"netstat n'a pas renvoyé de table exploitable. Rien n'est affirmé sur les ports ouverts.")}
 	}
 
 	risky := map[int]struct {
@@ -163,19 +150,9 @@ func macPorts(ctx *engine.Context) []model.Finding {
 	var inventory []string
 	var findings []model.Finding
 	seen := map[int]bool{}
-	for _, l := range strings.Split(out, "\n") {
-		if !strings.Contains(l, "LISTEN") {
-			continue
-		}
-		port, allIf, ok := parseListenAddr(l)
-		if !ok {
-			continue
-		}
-		scope := "locale"
-		if allIf {
-			scope = "toutes interfaces"
-		}
-		inventory = append(inventory, fmt.Sprintf("tcp/%d (%s)", port, scope))
+	for _, s := range sockets {
+		port, allIf := s.port, s.portee == "toutes interfaces"
+		inventory = append(inventory, fmt.Sprintf("tcp/%d (%s)", port, s.portee))
 		if r, ok := risky[port]; ok && allIf && !seen[port] {
 			seen[port] = true
 			findings = append(findings, fail(fmt.Sprintf("NET-PORT-TCP-%d", port), "network",
@@ -189,26 +166,6 @@ func macPorts(ctx *engine.Context) []model.Finding {
 		fmt.Sprintf("%d socket(s) TCP en écoute", len(dedup)),
 		"Vérifier que chaque port ouvert est attendu.", capEvidence(dedup)...))
 	return findings
-}
-
-// parseListenAddr extracts a port and "all interfaces" flag from an lsof/netstat
-// line by locating the host:port token.
-func parseListenAddr(line string) (int, bool, bool) {
-	for _, f := range strings.Fields(line) {
-		colon := strings.LastIndex(f, ":")
-		if colon < 0 {
-			continue
-		}
-		host, portStr := f[:colon], f[colon+1:]
-		portStr = strings.TrimSuffix(portStr, ".") // some netstat formats
-		p, err := strconv.Atoi(portStr)
-		if err != nil {
-			continue
-		}
-		allIf := host == "*" || host == "0.0.0.0" || host == "[::]" || host == "::"
-		return p, allIf, true
-	}
-	return 0, false, false
 }
 
 // readPlist returns a launch item as searchable text.
@@ -389,7 +346,7 @@ func macKexts(ctx *engine.Context) []model.Finding {
 		out, err = runCmd(10*time.Second, "kmutil", "showloaded")
 	}
 	if err != nil && out == "" {
-		return []model.Finding{info("KEXT-UNKNOWN", "kernel", "Extensions noyau non énumérables", "")}
+		return []model.Finding{errFinding("KEXT-UNKNOWN", "kernel", "Extensions noyau non énumérables", err.Error())}
 	}
 	var thirdParty []string
 	for _, l := range strings.Split(out, "\n") {

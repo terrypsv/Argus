@@ -94,6 +94,7 @@ func runScan() int {
 	brief := fs.Bool("brief", false, "print a single parseable line instead of the full report")
 	failUnder := fs.Int("fail-under", -1, "exit with code 2 if the overall score is below this value (for CI)")
 	failIntegrity := fs.Int("fail-under-integrity", -1, "exit with code 3 if the integrity score is below this value")
+	maxBlind := fs.Int("max-unevaluated", -1, "exit with code 5 if more than this many controls could not be evaluated")
 	_ = fs.Parse(os.Args[1:])
 
 	if _, err := engine.LookupProfile(*profile); err != nil {
@@ -144,6 +145,10 @@ func runScan() int {
 	if *failUnder >= 0 && rep.Score < *failUnder {
 		fmt.Fprintf(os.Stderr, "\nscore %d is below threshold %d\n", rep.Score, *failUnder)
 		return 2
+	}
+	if n := rep.Counts["unevaluated"]; *maxBlind >= 0 && n > *maxBlind {
+		fmt.Fprintf(os.Stderr, "\n%d contrôle(s) non évalué(s), au-delà du seuil de %d\n", n, *maxBlind)
+		return 5
 	}
 	return 0
 }
@@ -481,6 +486,7 @@ Options d'analyse:
   --brief                     Une ligne analysable au lieu du rapport complet.
   --fail-under <n>            Sort en 2 si la note globale est inferieure a n.
   --fail-under-integrity <n>  Sort en 3 si la note d'integrite est inferieure a n.
+  --max-unevaluated <n>       Sort en 5 si plus de n controles n'ont pas pu etre evalues.
 
 Options d'acceptation:
   --reason "..."              Pourquoi l'ecart est accepte (obligatoire).

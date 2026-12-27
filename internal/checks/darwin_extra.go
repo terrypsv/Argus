@@ -109,12 +109,17 @@ func macRemoteAccess(ctx *engine.Context) []model.Finding {
 	var out []model.Finding
 
 	sshOn := false
-	login, err := runCmd(20*time.Second, "systemsetup", "-getremotelogin")
+	// systemsetup réserve sa réponse aux administrateurs, et sort en 0 même quand
+	// il refuse. launchctl dit la même chose à tout le monde.
+	login, _ := runCmd(20*time.Second, "systemsetup", "-getremotelogin")
+	if !strings.HasPrefix(login, "Remote Login:") {
+		if services, err := runCmdCombined(10*time.Second, "launchctl", "print-disabled", "system"); err == nil {
+			if on, known := launchdEnabled(services, "com.openssh.sshd"); known {
+				login = map[bool]string{true: "On", false: "Off"}[on]
+			}
+		}
+	}
 	switch {
-	case err != nil:
-		out = append(out, errFinding("SSH-REMOTE", "ssh",
-			"Réglage Remote Login illisible",
-			"systemsetup a échoué, en général faute de privilèges ou d'accès complet au disque. Rien n'est affirmé sur l'exposition SSH."))
 	case strings.Contains(login, "On"):
 		sshOn = true
 		out = append(out, fail("SSH-REMOTE", "ssh",
@@ -125,8 +130,8 @@ func macRemoteAccess(ctx *engine.Context) []model.Finding {
 		out = append(out, pass("SSH-REMOTE", "ssh", "Remote Login (SSH) est désactivé"))
 	default:
 		out = append(out, errFinding("SSH-REMOTE", "ssh",
-			"Sortie Remote Login non reconnue",
-			"systemsetup a répondu dans une forme que ce contrôle ne sait pas interpréter, aucune conclusion n'est tirée."))
+			"Réglage Remote Login illisible",
+			"Ni systemsetup, réservé aux administrateurs, ni launchctl n'ont donné l'état de ce réglage. Rien n'est affirmé sur l'exposition SSH. Relancer avec sudo."))
 	}
 
 	// The daemon's configuration only matters when the daemon can be reached.

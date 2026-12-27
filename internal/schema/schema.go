@@ -13,6 +13,7 @@ package schema
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 
 	"github.com/terrypsv/Argus/internal/finding"
 	"github.com/terrypsv/Argus/internal/model"
@@ -31,6 +32,12 @@ func ToSchema(m *model.Report) *finding.Report {
 	}
 	if m.Profile != "" {
 		ctx["profile"] = m.Profile
+	}
+	if m.Hardening.Controls > 0 {
+		ctx["hardening_coverage"] = fmt.Sprintf("%d/%d", m.Hardening.Evaluated, m.Hardening.Controls)
+	}
+	if m.Integrity.Controls > 0 {
+		ctx["integrity_coverage"] = fmt.Sprintf("%d/%d", m.Integrity.Evaluated, m.Integrity.Controls)
 	}
 	if len(m.Counts) > 0 {
 		ctx["counts"] = m.Counts
@@ -109,7 +116,7 @@ func project(m *model.Report, mf *model.Finding) finding.Finding {
 // un controle satisfait passe; sinon c'est un echec.
 func status(mf *model.Finding) finding.Status {
 	switch {
-	case mf.Err != "":
+	case mf.Status() == model.StateUnevaluated:
 		return finding.StatusReview
 	case mf.Passed:
 		return finding.StatusPass

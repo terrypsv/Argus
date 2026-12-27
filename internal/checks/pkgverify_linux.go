@@ -34,7 +34,7 @@ type pkgAnomaly struct {
 
 func pkgVerifyCheck(ctx *engine.Context) []model.Finding {
 	if !ctx.Config.VerifyPackages {
-		return []model.Finding{info("PKG-SKIPPED", "integrity",
+		return []model.Finding{nonEvalue("PKG-SKIPPED", "integrity",
 			"Vérification par le gestionnaire de paquets non effectuée",
 			"Relancez avec --verify-packages pour comparer chaque fichier installé aux empreintes publiées par votre distribution. Cela prend plusieurs minutes, mais contrairement à une référence prise localement, ces empreintes ne peuvent pas avoir été faussées avant la première analyse.")}
 	}
@@ -57,7 +57,7 @@ func pkgVerifyCheck(ctx *engine.Context) []model.Finding {
 		manager = "rpm"
 		raw, warn, _ = runCmdSeparate(20*time.Minute, "rpm", "-Va")
 	default:
-		return []model.Finding{info("PKG-NONE", "integrity",
+		return []model.Finding{nonEvalue("PKG-NONE", "integrity",
 			"Aucun gestionnaire de paquets reconnu",
 			"Ni dpkg ni rpm n'est disponible: seule la référence locale peut servir de comparaison.")}
 	}
@@ -120,7 +120,7 @@ func pkgVerifyCheck(ctx *engine.Context) []model.Finding {
 	// Ce que le gestionnaire n'a pas pu comparer doit se voir. Sans cela, une
 	// vérification partielle rend le même verdict qu'une vérification complète.
 	if warn != "" {
-		out = append(out, info("PKG-WARN", "integrity",
+		out = append(out, nonEvalue("PKG-WARN", "integrity",
 			"Le gestionnaire de paquets a signalé des difficultés",
 			"Ces messages viennent de "+manager+" pendant la comparaison. Ce qu'il n'a pas pu lire n'apparaît nulle part ailleurs dans ce rapport.",
 			capEvidence(lignesNonVides(warn))...))

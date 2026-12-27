@@ -119,10 +119,13 @@ func (r *Runner) Context() *Context { return r.ctx }
 func (r *Runner) Run() model.Report {
 	start := time.Now()
 	var findings []model.Finding
+	cov := map[model.Axis]*coverage{model.AxisHardening: {}, model.AxisIntegrity: {}}
 
 	for _, ch := range r.checks {
 		r.ctx.logf("%s", ch.Name)
-		findings = append(findings, r.runOne(ch)...)
+		res := r.runOne(ch)
+		record(cov, res)
+		findings = append(findings, res...)
 	}
 
 	rep := model.Report{
@@ -169,6 +172,8 @@ func (r *Runner) Run() model.Report {
 
 	rep.Hardening = axisScore(rep.Findings, model.AxisHardening)
 	rep.Integrity = axisScore(rep.Findings, model.AxisIntegrity)
+	rep.Hardening.Controls, rep.Hardening.Evaluated = cov[model.AxisHardening].controls, cov[model.AxisHardening].evaluated
+	rep.Integrity.Controls, rep.Integrity.Evaluated = cov[model.AxisIntegrity].controls, cov[model.AxisIntegrity].evaluated
 	rep.Score = rep.Hardening.Score
 	if rep.Integrity.Score < rep.Score {
 		rep.Score = rep.Integrity.Score
@@ -219,14 +224,21 @@ func (r *Runner) runOne(ch Check) (out []model.Finding) {
 func countFindings(findings []model.Finding) map[string]int {
 	counts := map[string]int{
 		"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0,
-		"passed": 0, "failed": 0, "errors": 0, "accepted": 0,
+		"passed": 0, "failed": 0, "errors": 0, "accepted": 0, "unevaluated": 0,
 	}
 	for _, f := range findings {
 		if f.Err != "" {
 			counts["errors"]++
 		}
-		if f.Passed {
+		switch f.Status() {
+		case model.StateUnevaluated:
+			counts["unevaluated"]++
+			continue
+		case model.StatePassed:
 			counts["passed"]++
+			continue
+		case model.StateInfo:
+			// An inventory is neither a success nor an issue.
 			continue
 		}
 		// A non-info finding that did not pass is an issue.
@@ -326,17 +338,22 @@ func axisScore(findings []model.Finding, axis model.Axis) model.AxisScore {
 // hardening, because it means the attack already happened.
 func verdict(hard, integ model.AxisScore) string {
 	var base string
+	// A clean integrity score only speaks for what could be read.
+	clean := "Aucun indice de compromission"
+	if integ.Evaluated < integ.Controls {
+		clean += " dans ce qui a pu être vérifié"
+	}
 	switch {
 	case integ.Score < 60:
 		base = "Indices de compromission - à investiguer avant toute autre chose"
 	case integ.Issues > 0:
 		base = "Indices possibles d'altération - examiner les constats d'intégrité"
 	case hard.Score >= 90:
-		base = "Aucun indice de compromission, le durcissement est solide"
+		base = clean + ", le durcissement est solide"
 	case hard.Score >= 60:
-		base = "Aucun indice de compromission, le durcissement reste à travailler"
+		base = clean + ", le durcissement reste à travailler"
 	default:
-		base = "Aucun indice de compromission, mais cette machine n'est presque pas durcie"
+		base = clean + ", mais cette machine n'est presque pas durcie"
 	}
 	if n := hard.Accepted + integ.Accepted; n > 0 {
 		base += fmt.Sprintf(" - %d constat(s) accepté(s), exclus de la note", n)

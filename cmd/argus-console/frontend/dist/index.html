@@ -72,6 +72,7 @@
   .jauge .mention{font-size:15px;color:var(--muted)}
   .bar{height:4px;background:var(--line2);margin-top:12px;overflow:hidden}
   .bar i{display:block;height:100%}
+  .jauge .couvre{margin-top:4px;font-size:10.5px;color:var(--pale);line-height:1.6}
   .jauge .perte{margin-top:11px;font-size:9.5px;color:var(--dim);line-height:2;
                 min-height:19px}
   /* Quatre teintes chaudes qui se suivent sans se confondre, et une teinte
@@ -351,6 +352,7 @@ function jauge(titre, explication, axe){
     <div class="perte">${axe.accepted > 0
       ? axe.accepted + " constat(s) assumé(s), la note sans eux serait " + axe.raw_score
       : ""}</div>
+    ${axe.controls ? `<div class="couvre">${axe.evaluated} contrôle(s) sur ${axe.controls} mené(s) en entier</div>` : ""}
   </div>`;
 }
 
@@ -404,7 +406,7 @@ function vueBulletin(){
       <tr><td>Contrôles réussis</td><td class="v">${b.counts.passed || 0}</td></tr>
       <tr><td>Écarts ouverts</td><td class="v">${ouverts}</td></tr>
       <tr><td>Assumés sciemment</td><td class="v">${b.counts.accepted || 0}</td></tr>
-      <tr><td>Contrôles en erreur</td><td class="v">${b.counts.errors || 0}</td></tr>
+      <tr><td>Contrôles non évalués</td><td class="v">${b.findings.filter(aveugle).length}</td></tr>
       <tr><td>Durée de l'analyse</td><td class="v">${(b.duration_ms/1000).toFixed(1)} s</td></tr>
     </table>
 
@@ -465,10 +467,14 @@ function vueAnalyse(){
 const GRAVITES = { CRITICAL: "crit", HIGH: "high", MEDIUM: "med", LOW: "low", INFO: "" };
 const ORDRE = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
+// Un contrôle aveugle n'a rien établi. Les analyses conservées d'avant ce champ
+// n'en portent pas: seule l'erreur les distingue alors.
+function aveugle(f){ return f.state ? f.state === "unevaluated" : !!f.error; }
+
 function constatsAffichables(){
   if (!bulletin) return [];
   return bulletin.findings
-    .filter(f => !f.passed && (f.severity !== "INFO" || f.error))
+    .filter(f => !f.passed && (f.severity !== "INFO" || aveugle(f)))
     .sort((a, b) => {
       // Les constats assumés passent en dernier: ce sont des décisions prises,
       // pas des points à traiter aujourd'hui.
@@ -491,7 +497,9 @@ function vueConstats(){
     ? tous
     : filtreConstats === "assumes"
       ? tous.filter(f => f.accepted)
-      : tous.filter(f => f.severity === filtreConstats && !f.accepted);
+      : filtreConstats === "aveugles"
+        ? tous.filter(aveugle)
+        : tous.filter(f => f.severity === filtreConstats && !f.accepted);
 
   const compte = g => tous.filter(f => f.severity === g && !f.accepted).length;
   const boutonFiltre = (cle, texte, n) =>
@@ -509,7 +517,7 @@ function vueConstats(){
   // bouton manquerait sans que rien ne le signale, et la console paraitrait
   // simplement moins utile sur ce point precis.
   const sansAction = tous.filter(f =>
-    !f.accepted && !destinations[f.id] && !chemins[f.id] && !navigateurs[f.id]
+    !f.accepted && !aveugle(f) && !destinations[f.id] && !chemins[f.id] && !navigateurs[f.id]
     && !f.id.startsWith("INTEG-"));
 
   return `<h2>Constats</h2>
@@ -538,6 +546,8 @@ function vueConstats(){
       ${compte("LOW") ? boutonFiltre("LOW", "LOW", compte("LOW")) : ""}
       ${tous.some(f => f.accepted)
         ? boutonFiltre("assumes", "ASSUMÉS", tous.filter(f => f.accepted).length) : ""}
+      ${tous.some(aveugle)
+        ? boutonFiltre("aveugles", "NON ÉVALUÉS", tous.filter(aveugle).length) : ""}
     </div>
     ${liste}
     ${sansAction.length ? `<div class="couverture">
@@ -551,7 +561,7 @@ function vueConstats(){
 function carteConstat(f){
   const ouvert = constatOuvert === f.id;
   const c = GRAVITES[f.severity] || "";
-  const etiquette = f.accepted ? "ASSUMÉ" : f.severity;
+  const etiquette = f.accepted ? "ASSUMÉ" : aveugle(f) ? "NON ÉVALUÉ" : f.severity;
   return `<div class="cst" data-id="${f.id}">
     <div class="tete">
       <span class="grav ${f.accepted ? "c-assume" : "c-" + c}">${etiquette}</span>
@@ -572,6 +582,8 @@ function corpsConstat(f){
        Motif: ${echapper(f.accepted)}. Il reste compté à part et n'entre pas dans
        la note, mais il n'a pas disparu.</div>` : ""}
     ${f.detail ? `<div class="desc">${echapper(f.detail)}</div>` : ""}
+    ${aveugle(f) ? `<div class="desc">${echapper(f.error || "")} Ce contrôle n'a rien établi: il ne
+       compte ni comme une réussite, ni comme un écart, et la note n'en tient pas compte.</div>` : ""}
     ${preuves ? `<div class="preuves">${preuves}
        ${reste > 0 ? `<div style="color:var(--dim)">et ${reste} de plus</div>` : ""}</div>` : ""}
     ${f.remediation ? `<div class="fix">${echapper(f.remediation)}</div>` : ""}
@@ -580,7 +592,7 @@ function corpsConstat(f){
       <div class="actions">
         ${f.accepted
           ? `<button class="btn" data-revoquer="${f.id}">NE PLUS ASSUMER</button>`
-          : `<button class="btn" data-assumer="${f.id}">ASSUMER CE CONSTAT</button>`}
+          : aveugle(f) ? "" : `<button class="btn" data-assumer="${f.id}">ASSUMER CE CONSTAT</button>`}
         ${destinations[f.id]
           ? `<button class="btn" data-reglage="${f.id}">${destinations[f.id].libelle.toUpperCase()}</button>`
           : ""}
@@ -713,6 +725,7 @@ function grapheHistorique(){
 const FAMILLES = [
   ["new",         "NOUVEAU - absent de l'analyse précédente", "crit"],
   ["worse",       "AGGRAVÉ - la gravité a monté",             "crit"],
+  ["unevaluated", "NON ÉVALUÉ - contrôle qui ne répond plus",    "med"],
   ["appeared",    "APPARU - entré dans un inventaire surveillé", "med"],
   ["disappeared", "DISPARU - sorti d'un inventaire surveillé",   ""],
   ["better",      "AMÉLIORÉ - la gravité a baissé",           "ok"],
@@ -1268,7 +1281,7 @@ async function resoudreActions(){
   destinations = {}; chemins = {}; navigateurs = {};
   if (!bulletin) return;
   for (const f of bulletin.findings){
-    if (f.passed || f.severity === "INFO") continue;
+    if (f.passed || (f.severity === "INFO" && !aveugle(f))) continue;
     try {
       const d = await go().DestinationDuConstat(f.id);
       if (d) destinations[f.id] = d;
