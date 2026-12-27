@@ -1,0 +1,26 @@
+# Suivi mensuel des dependances, propose sur dev comme tout autre changement.
+#
+# Le module racine n'a aucune dependance: seuls les deux modules Wails et les
+# actions des workflows sont a suivre.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /cmd/argus-console
+      - /installer/windows-app
+    target-branch: dev
+    schedule:
+      interval: monthly
+    # Les deux modules partagent Wails: une seule proposition les garde en phase.
+    groups:
+      wails:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

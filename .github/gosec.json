@@ -1,0 +1,59 @@
+{
+  "exclude-rules": [
+    {
+      "path": "internal/checks/(util|linux|integrity|browser)\\.go$",
+      "rules": ["G204", "G304", "G702", "G703"],
+      "raison": "Lire les fichiers du poste et lancer ses outils d'administration est le metier d'Argus. Les noms de commandes sont des constantes du code et aucun ne passe par un interpreteur. Le durcissement des chemins est suivi par #109 et #111."
+    },
+    {
+      "path": "internal/checks/certs\\.go$",
+      "rules": ["G401", "G505"],
+      "raison": "SHA-1 sert d'identifiant de certificat, l'empreinte que Windows et macOS affichent. Aucune decision de confiance ne repose dessus."
+    },
+    {
+      "path": "internal/engine/host_darwin\\.go$",
+      "rules": ["G204"],
+      "raison": "Commandes constantes de lecture de la version du systeme."
+    },
+    {
+      "path": "internal/engine/exceptions\\.go$",
+      "rules": ["G304", "G306"],
+      "raison": "Le chemin vient de l'option --exceptions. Le fichier doit rester lisible par une analyse lancee sous un autre compte. Suivi par #109."
+    },
+    {
+      "path": "internal/report/diff\\.go$",
+      "rules": ["G304"],
+      "raison": "argus diff ouvre les deux rapports nommes sur la ligne de commande."
+    },
+    {
+      "path": "internal/webui/webui\\.go$",
+      "rules": ["G204"],
+      "raison": "Ouverture du navigateur sur l'adresse locale composee par Argus, sans interpreteur. Suivi par #110."
+    },
+    {
+      "path": "(internal/report/ansi_windows|pause_windows)\\.go$",
+      "rules": ["G103", "G104"],
+      "raison": "Appels a la console Windows. Un echec laisse l'affichage sans couleur, rien d'autre."
+    },
+    {
+      "path": "(^|/)main\\.go$",
+      "rules": ["G301", "G304"],
+      "raison": "Fichiers et dossiers de sortie nommes par l'utilisateur sur la ligne de commande. Suivi par #109."
+    },
+    {
+      "path": "cmd/argus-schema/main\\.go$",
+      "rules": ["G104", "G306", "G703"],
+      "raison": "Convertisseur en ligne de commande: il ecrit le fichier nomme par l'utilisateur, ou la sortie standard."
+    },
+    {
+      "path": "cmd/argus-console/(argus|comparaison|exceptions|rapport|reference|reglages|stockage|systeme_windows)\\.go$",
+      "rules": ["G103", "G104", "G115", "G122", "G204", "G301", "G304", "G306", "G703"],
+      "raison": "La console lit et range les rapports dans le dossier de l'utilisateur, lance argus.exe et appelle l'API Windows. Suivi par #109, #110 et #111."
+    },
+    {
+      "path": "installer/windows-app/(app|internal/setup/setup)\\.go$",
+      "rules": ["G103", "G204", "G301", "G304", "G306", "G702", "G703"],
+      "raison": "L'installeur ecrit des executables que tous les comptes doivent pouvoir lire et lancer, dans un dossier choisi par l'administrateur. Suivi par #109 et #111."
+    }
+  ]
+}

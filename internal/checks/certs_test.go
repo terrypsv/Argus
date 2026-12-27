@@ -121,7 +121,7 @@ func TestCertLabelIsStableAndDistinguishing(t *testing.T) {
 	a := cert("Meme sujet", false, when, strings.Repeat("1", 40))
 	b := cert("Meme sujet", false, when, strings.Repeat("2", 40))
 
-	if a.label() != a.label() {
+	if a.label() != cert("Meme sujet", false, when, strings.Repeat("1", 40)).label() {
 		t.Error("the label must be deterministic")
 	}
 	if a.label() == b.label() {
