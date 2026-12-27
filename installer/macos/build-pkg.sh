@@ -57,7 +57,7 @@ chmod 0755 "$SCRIPTS/postinstall"
 pkgbuild \
   --root "$STAGE" \
   --scripts "$SCRIPTS" \
-  --identifier "com.steelveil.argus" \
+  --identifier "com.terrypsv.argus" \
   --version "$VERSION" \
   --install-location "/" \
   "$WORK/argus-component.pkg" >/dev/null
