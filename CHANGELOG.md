@@ -11,6 +11,11 @@ de version décrit une conséquence.
 
 ## [Non publié]
 
+### Sécurité
+
+- Sous Windows, un chemin lu sur la machine ne peut plus être interprété comme du
+  script pendant la vérification des signatures.
+
 ## [1.4.0] - 2026-12-28
 
 ### Sécurité
