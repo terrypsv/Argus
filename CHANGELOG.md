@@ -63,6 +63,9 @@ de version décrit une conséquence.
   35 sur le poste d'essai. Une seule session PowerShell répond à tous les
   contrôles, et les lectures les plus lentes interrogent Windows sans charger de
   module. L'ancienne forme reste le repli (#128).
+- La première analyse d'une machine neuve pouvait dépasser le délai accordé à
+  PowerShell, et des contrôles étaient dits non évalués. Les modules utiles sont
+  chargés d'avance, et le délai est allongé (#128).
 - Sans droits d'administration, l'état de BitLocker est dit non évalué sans
   attendre le refus de Windows. Une analyse lancée par le compte système est
   reconnue comme élevée (#128).
