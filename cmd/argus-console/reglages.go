@@ -88,5 +88,5 @@ func ecrireReglages(r Reglages) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(chemin, append(brut, '\n'), 0o644)
+	return os.WriteFile(chemin, append(brut, '\n'), 0o600)
 }

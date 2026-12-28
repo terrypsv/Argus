@@ -29,9 +29,19 @@ de version décrit une conséquence.
   dit comment afficher le rapport sous son compte (#110).
 - La console vérifie ce que sa page demande. Un chemin réseau, un fichier hors de
   l'historique ou un constat inconnu sont refusés (#110).
+- Une analyse en administrateur n'écrit plus à travers un lien. Un lien ou une
+  jonction posé d'avance dans un dossier de l'utilisateur lui faisait écraser
+  n'importe quel fichier du système (#109).
+- Les rapports ne sont lisibles que par leur propriétaire, puisqu'ils listent les
+  faiblesses de la machine. Sous `sudo`, un rapport écrit chez l'utilisateur lui
+  appartient (#109).
+- La console ne reprend plus rien de `ProgramData`, où tout compte pouvait
+  déposer une fausse référence ou de fausses dérogations (#109).
 
 ### Modifié
 
+- Un rapport remplace l'ancien en une fois. Une écriture interrompue laisse
+  l'ancien rapport intact au lieu d'un fichier tronqué (#109).
 - Le rapport navigateur s'ouvre sur `argus.localhost`, pour se distinguer des
   autres outils ouverts sur la machine (#110).
 

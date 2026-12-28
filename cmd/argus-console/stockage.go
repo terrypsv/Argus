@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -39,60 +38,20 @@ func fichierExiste(chemin string) bool {
 // Un emplacement qui dépend du contexte d'exécution n'est pas un emplacement.
 // Le profil de l'utilisateur est accessible en écriture dans tous les cas, y
 // compris depuis un processus élevé.
+//
+// Rien n'est repris de ProgramData, où les toutes premières versions écrivaient.
+// Tout compte de la machine peut y créer un dossier Argus, et y déposait ainsi
+// une référence ou des décisions que la console adoptait à son premier lancement.
 func dossierDonnees() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
 	dossier := filepath.Join(base, "Argus")
-	if err := os.MkdirAll(dossier, 0o755); err != nil {
+	if err := os.MkdirAll(dossier, 0o700); err != nil {
 		return "", err
 	}
-	recupererAncienEmplacement(dossier)
 	return dossier, nil
-}
-
-// recupererAncienEmplacement rapatrie ce qu'une version précédente avait rangé
-// dans ProgramData.
-//
-// Sans cela, corriger l'emplacement ferait disparaître l'historique et les
-// décisions déjà prises, du point de vue de celui qui utilise l'outil. Un
-// correctif qui efface des données en silence n'en est pas un.
-//
-// Rien n'est écrasé: un fichier déjà présent à la nouvelle place fait autorité.
-func recupererAncienEmplacement(nouveau string) {
-	ancienBase := os.Getenv("ProgramData")
-	if ancienBase == "" {
-		return
-	}
-	ancien := filepath.Join(ancienBase, "Argus")
-	if ancien == nouveau {
-		return
-	}
-	if fi, err := os.Stat(ancien); err != nil || !fi.IsDir() {
-		return
-	}
-
-	_ = filepath.WalkDir(ancien, func(chemin string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		relatif, err := filepath.Rel(ancien, chemin)
-		if err != nil {
-			return nil
-		}
-		cible := filepath.Join(nouveau, relatif)
-		if fichierExiste(cible) {
-			return nil
-		}
-		if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
-			return nil
-		}
-		if contenu, err := os.ReadFile(chemin); err == nil {
-			_ = os.WriteFile(cible, contenu, 0o644)
-		}
-		return nil
-	})
 }
 
 func dossierAnalyses() (string, error) {
@@ -101,7 +60,7 @@ func dossierAnalyses() (string, error) {
 		return "", err
 	}
 	dossier := filepath.Join(base, "analyses")
-	return dossier, os.MkdirAll(dossier, 0o755)
+	return dossier, os.MkdirAll(dossier, 0o700)
 }
 
 // analysesConservees liste les rapports du plus recent au plus ancien.

@@ -14,8 +14,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 
+	"github.com/terrypsv/Argus/internal/fichier"
 	"github.com/terrypsv/Argus/internal/report"
 	"github.com/terrypsv/Argus/internal/schema"
 )
@@ -40,12 +42,19 @@ func main() {
 	data = append(data, '\n')
 
 	if len(os.Args) >= 3 {
-		if err := os.WriteFile(os.Args[2], data, 0o644); err != nil {
+		err := fichier.Ecrire(os.Args[2], fichier.Rapport, func(w io.Writer) error {
+			_, err := w.Write(data)
+			return err
+		})
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "ecriture %s: %v\n", os.Args[2], err)
 			os.Exit(1)
 		}
 		fmt.Fprintf(os.Stderr, "rapport partage ecrit dans %s\n", os.Args[2])
 		return
 	}
-	os.Stdout.Write(data)
+	if _, err := os.Stdout.Write(data); err != nil {
+		fmt.Fprintf(os.Stderr, "ecriture: %v\n", err)
+		os.Exit(1)
+	}
 }

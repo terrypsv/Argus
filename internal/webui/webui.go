@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/terrypsv/Argus/internal/fichier"
 	"github.com/terrypsv/Argus/internal/model"
 	"github.com/terrypsv/Argus/internal/outil"
 )
@@ -71,7 +72,7 @@ func Serve(rep model.Report, out io.Writer, openBrowser bool) error {
 
 	switch {
 	case !openBrowser:
-	case privilegie():
+	case fichier.Privilegie():
 		// Un navigateur lancé d'ici aurait tous les droits, sur tout le web.
 		fmt.Fprintf(out, "\nArgus a les droits d'administration, il n'ouvre donc pas le navigateur. Ouvrez l'adresse\n"+
 			"vous-même, ou enregistrez le rapport puis affichez-le sous votre compte :\n"+

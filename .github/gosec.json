@@ -17,8 +17,13 @@
     },
     {
       "path": "internal/engine/exceptions\\.go$",
-      "rules": ["G304", "G306"],
-      "raison": "Le chemin vient de l'option --exceptions. Le fichier doit rester lisible par une analyse lancee sous un autre compte. Suivi par #109."
+      "rules": ["G304"],
+      "raison": "Le chemin vient de l'option --exceptions. Suivi par #109."
+    },
+    {
+      "path": "internal/fichier/fichier(_windows)?\\.go$",
+      "rules": ["G103", "G304"],
+      "raison": "Seul endroit qui ecrit un fichier d'Argus. L'ouverture directe ne sert qu'aux peripheriques, /dev/stdout ou NUL. L'appel non sur lit les droits du processus."
     },
     {
       "path": "internal/report/diff\\.go$",
@@ -31,8 +36,8 @@
       "raison": "Cookie HttpOnly et SameSite=Strict, sans Secure: le serveur local parle HTTP sur la boucle locale, et Safari y refuserait le cookie."
     },
     {
-      "path": "internal/webui/(webui|privilege_windows)\\.go$",
-      "rules": ["G103", "G204"],
+      "path": "internal/webui/webui\\.go$",
+      "rules": ["G204"],
       "raison": "Ouverture du navigateur sur l'adresse locale composee par Argus, sans interpreteur. Suivi par #110."
     },
     {
