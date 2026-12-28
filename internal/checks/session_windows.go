@@ -28,7 +28,14 @@ import (
 // boucleSession tourne dans PowerShell jusqu'à la fermeture de son entrée. Le
 // moindre échec d'une lecture la fait répondre 1 avec le message, jamais une
 // sortie partielle.
+//
+// Les modules sont nommés d'avance. Sinon, la première commande fait inventorier
+// tous ceux du système, ce qui a pris jusqu'à trente-cinq secondes sur une
+// machine dont le cache de PowerShell est vide, et la lecture passait pour
+// impossible.
 const boucleSession = `$ErrorActionPreference='Stop'
+foreach ($m in 'Management','Utility','Security','LocalAccounts') { Import-Module "Microsoft.PowerShell.$m" -ErrorAction SilentlyContinue }
+Import-Module CimCmdlets -ErrorAction SilentlyContinue
 $sortie=[Console]::OpenStandardOutput()
 while ($null -ne ($question=[Console]::In.ReadLine())) {
   $code='0'
@@ -42,8 +49,9 @@ while ($null -ne ($question=[Console]::In.ReadLine())) {
 }`
 
 // delaiDemarrage borne l'attente de la première réponse. Un PowerShell bridé par
-// une stratégie d'entreprise refuse la boucle: mieux vaut le savoir vite.
-const delaiDemarrage = 20 * time.Second
+// une stratégie d'entreprise refuse la boucle et rend la main aussitôt, le délai
+// ne sert qu'à une machine très lente.
+const delaiDemarrage = 60 * time.Second
 
 type reponse struct {
 	texte string

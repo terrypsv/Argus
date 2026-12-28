@@ -20,11 +20,11 @@ func TestSessionRepondDansLOrdre(t *testing.T) {
 		{"module bavard", `[Console]::Out.WriteLine('ARGUS'); [Console]::Out.WriteLine('bruit'); 'utile'`, "utile"},
 		{"variables isolées", `"[$t][$script:t]"`, "[][]"},
 	}
-	if _, err := psTypee(20*time.Second, `$t = 'reste'; $t`); err != nil {
+	if _, err := psTypee(60*time.Second, `$t = 'reste'; $t`); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range cas {
-		got, err := psTypee(20*time.Second, c.script)
+		got, err := psTypee(60*time.Second, c.script)
 		if err != nil || got != c.attendu {
 			t.Errorf("%s : %q, %v, attendu %q", c.nom, got, err, c.attendu)
 		}
@@ -37,13 +37,13 @@ func TestSessionRepondDansLOrdre(t *testing.T) {
 func TestSessionRemonteLesEchecs(t *testing.T) {
 	t.Cleanup(Terminer)
 	for _, script := range []string{`'début'; throw 'refus'`, `Get-Item 'C:\absent-argus'`, `ceci n'est pas du code`} {
-		if got, err := psTypee(20*time.Second, script); err == nil || got != "" {
+		if got, err := psTypee(60*time.Second, script); err == nil || got != "" {
 			t.Errorf("%s : %q, %v, attendu une erreur sans sortie partielle", script, got, err)
 		} else if errors.Is(err, errSession) {
 			t.Errorf("%s : une lecture refusée ne doit pas fermer la session", script)
 		}
 	}
-	if got, err := psTypee(20*time.Second, `'suite'`); err != nil || got != "suite" {
+	if got, err := psTypee(60*time.Second, `'suite'`); err != nil || got != "suite" {
 		t.Errorf("après un échec : %q, %v", got, err)
 	}
 }
@@ -52,19 +52,19 @@ func TestSessionRemonteLesEchecs(t *testing.T) {
 // contrôle jugerait la sortie d'un autre.
 func TestUneReponseEnRetardNeSertJamais(t *testing.T) {
 	t.Cleanup(Terminer)
-	if _, err := psTypee(20*time.Second, `'ouverte'`); err != nil {
+	if _, err := psTypee(60*time.Second, `'ouverte'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := psTypee(300*time.Millisecond, `Start-Sleep 2; 'en retard'`); !errors.Is(err, errSession) {
 		t.Fatalf("erreur = %v, attendu un délai dépassé", err)
 	}
-	if got, err := psTypee(20*time.Second, `'suivante'`); err != nil || got != "suivante" {
+	if got, err := psTypee(60*time.Second, `'suivante'`); err != nil || got != "suivante" {
 		t.Errorf("question suivante : %q, %v", got, err)
 	}
 }
 
 func TestTerminerArreteLeProcessus(t *testing.T) {
-	if _, err := psTypee(20*time.Second, `'ouverte'`); err != nil {
+	if _, err := psTypee(60*time.Second, `'ouverte'`); err != nil {
 		t.Fatal(err)
 	}
 	s := powershellPartage.session
@@ -83,10 +83,10 @@ func TestLeRepliRepondCommeLaSession(t *testing.T) {
 	Terminer()
 	p.impossible = true
 	t.Cleanup(func() { p.impossible = false })
-	if got, err := psTypee(20*time.Second, `'Tâche à l''été'`); err != nil || got != "Tâche à l'été" {
+	if got, err := psTypee(60*time.Second, `'Tâche à l''été'`); err != nil || got != "Tâche à l'été" {
 		t.Errorf("sans session : %q, %v", got, err)
 	}
-	if _, err := psTypee(20*time.Second, `throw 'refus'`); err == nil {
+	if _, err := psTypee(60*time.Second, `throw 'refus'`); err == nil {
 		t.Error("sans session, un échec doit remonter")
 	}
 }

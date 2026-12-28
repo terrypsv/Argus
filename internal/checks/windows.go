@@ -48,7 +48,7 @@ func DefaultCriticalPaths() []string {
 
 // psCmd et psTypee posent une question à la session PowerShell de l'analyse.
 // Toute erreur interrompt la lecture et remonte.
-func psCmd(script string) (string, error) { return interroger(15*time.Second, script) }
+func psCmd(script string) (string, error) { return interroger(30*time.Second, script) }
 
 func psTypee(delai time.Duration, script string) (string, error) { return interroger(delai, script) }
 
@@ -145,7 +145,7 @@ func registeredAV() []string {
 func winDefender(ctx *engine.Context) []model.Finding {
 	thirdParty := registeredAV()
 
-	out, err := psDirecte(15*time.Second, lectureDefender)
+	out, err := psDirecte(30*time.Second, lectureDefender)
 	if err != nil || out == "" {
 		if len(thirdParty) > 0 {
 			return []model.Finding{info("AV-THIRDPARTY", "antivirus",
@@ -211,7 +211,7 @@ func winUAC(ctx *engine.Context) []model.Finding {
 }
 
 func winSMB1(ctx *engine.Context) []model.Finding {
-	out, err := psDirecte(15*time.Second, lectureSMB1)
+	out, err := psDirecte(30*time.Second, lectureSMB1)
 	if err != nil || out == "" {
 		return []model.Finding{errFinding("SMB1-UNKNOWN", "hardening", "État de SMBv1 illisible", "Windows n'a rien rendu. Relancer avec des privilèges élevés.")}
 	}
