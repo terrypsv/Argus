@@ -11,6 +11,14 @@ de version décrit une conséquence.
 
 ## [Non publié]
 
+### Sécurité
+
+- Les noms cités dans un rapport ne peuvent plus agir sur l'affichage. Un fichier
+  nommé avec des séquences de terminal, créé sans droits dans `/tmp`, effaçait
+  l'écran de l'administrateur et pouvait masquer un constat. Ces caractères sont
+  écrits en clair, y compris dans un rapport relu par `argus diff`, et le
+  Markdown échappe balises et liens (#153).
+
 ## [1.4.0] - 2026-12-28
 
 ### Sécurité
