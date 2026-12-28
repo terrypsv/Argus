@@ -328,6 +328,21 @@ sudo ./argus scan --out ./rapports
 | `--fail-under-integrity <n>` | Code de sortie 3 si la note d'intégrité est inférieure à n. |
 | `--max-unevaluated <n>` | Code de sortie 5 si plus de n contrôles n'ont pas pu être évalués. |
 
+Chaque code de sortie a un seul sens.
+
+| Code | Sens |
+|---|---|
+| 0 | Terminé, seuils respectés. |
+| 1 | Erreur d'usage, commande, option ou argument refusé. |
+| 2 | Note globale sous `--fail-under`. |
+| 3 | Note d'intégrité sous `--fail-under-integrity`. |
+| 4 | Changement à examiner, avec `argus diff --fail-on-change`. |
+| 5 | Trop de contrôles non évalués, avec `--max-unevaluated`. |
+| 6 | Échec, la commande n'a pas pu aboutir, rapport non écrit compris. |
+
+Un seuil franchi l'emporte sur un rapport non écrit, pour qu'un disque plein ne
+masque pas une alerte.
+
 En intégration continue, `--fail-under-integrity 100` est le seuil qui a du
 sens : il bloque le pipeline dès qu'un indicateur d'altération apparaît,
 indépendamment du niveau de durcissement.
