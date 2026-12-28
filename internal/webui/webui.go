@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/terrypsv/Argus/internal/model"
+	"github.com/terrypsv/Argus/internal/outil"
 )
 
 //go:embed index.html
@@ -185,12 +186,18 @@ func randomToken() (string, error) {
 // open asks the desktop to show the URL. Failure is not fatal: the address has
 // already been printed, so the person can paste it themselves.
 func open(url string) error {
+	nom, args := "xdg-open", []string{url}
 	switch runtime.GOOS {
 	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+		nom, args = "rundll32", []string{"url.dll,FileProtocolHandler", url}
 	case "darwin":
-		return exec.Command("open", url).Start()
-	default:
-		return exec.Command("xdg-open", url).Start()
+		nom = "open"
 	}
+	// The desktop session's own environment is kept here: without it, the browser
+	// cannot find the display it must open on.
+	chemin, err := outil.Chemin(nom)
+	if err != nil {
+		return err
+	}
+	return exec.Command(chemin, args...).Start()
 }

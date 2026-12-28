@@ -61,9 +61,9 @@ dans le script.
 | Menace | État |
 |---|---|
 | Chemin choisi par un attaquant et exécuté comme du script | Traité en 1.4.1, tests `ps_liste_test.go` et `signature_windows_test.go` |
-| Outil homonyme placé plus tôt dans le PATH, ou bibliothèque préchargée | À traiter, #111 |
+| Outil homonyme placé plus tôt dans le PATH, bibliothèque préchargée, profileur .NET ou module PowerShell du compte | Traité par #111, tests du paquet `internal/outil` |
 | Réponse traduite, tronquée ou refusée, lue comme une réussite | Traité pour l'essentiel, états non évalués et tests `etats_test.go`, reste #104 |
-| Outil bloqué | Délai maximal sur chaque contrôle. La lecture du nom et de la version du système n'en a pas encore, #111 |
+| Outil bloqué | Délai maximal sur chaque outil |
 | Outil lui-même remplacé par un attaquant administrateur | Limite assumée |
 
 ### Fichiers et noms lus sur la machine

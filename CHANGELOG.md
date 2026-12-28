@@ -11,6 +11,22 @@ de version décrit une conséquence.
 
 ## [Non publié]
 
+### Sécurité
+
+- Argus ne lance que les outils du système. Il les cherchait dans le PATH et leur
+  passait tout l'environnement reçu, ce qui laissait un programme sans droits
+  glisser un faux `codesign`, une bibliothèque préchargée ou un module PowerShell
+  dans une analyse élevée, et fausser son verdict. Le programme vient désormais
+  des dossiers du système et l'environnement est reconstruit (#111).
+
+### Corrigé
+
+- La langue du compte n'est plus transmise aux outils sous Linux et macOS. La
+  réponse de `ufw`, traduite sur un système en français, n'était pas reconnue
+  (#104).
+- La lecture de la version du système a un délai maximal. Un outil bloqué
+  empêchait l'analyse de commencer (#111).
+
 ## [1.4.1] - 2026-12-28
 
 Version de sécurité. Sous Windows, la mise à jour est conseillée sans attendre.
