@@ -67,6 +67,7 @@ func LoadReport(path string) (model.Report, error) {
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		return rep, fmt.Errorf("%s: %w", path, err)
 	}
+	rep.Neutraliser()
 	// Severity is serialised as a label; restore the numeric value.
 	for i := range rep.Findings {
 		rep.Findings[i].Severity = model.SeverityFromString(rep.Findings[i].SeverityStr)

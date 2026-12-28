@@ -53,6 +53,7 @@ const (
 	masqueSansAsync       = 0x00000100 // SEE_MASK_NOASYNC
 	fenetreMasquee        = 0          // SW_HIDE
 	attenteCourte         = 200        // millisecondes
+	attenteEcoulee        = 0x00000102 // WAIT_TIMEOUT
 )
 
 type infoExecution struct {
@@ -129,10 +130,20 @@ func analyseElevee(binaire string, args []string, suivi *Analyse) error {
 			return nil
 		}
 		r, _, _ := attendre.Call(uintptr(poignee), uintptr(attenteCourte))
-		if r != 0x00000102 { // WAIT_TIMEOUT
-			return nil
+		if r != attenteEcoulee {
+			return jugerProcessus(poignee)
 		}
 	}
+}
+
+// jugerProcessus lit le code de sortie d'un processus terminé. Le fichier de
+// commandes rend celui de sa dernière ligne, donc celui d'Argus.
+func jugerProcessus(h syscall.Handle) error {
+	var code uint32
+	if err := syscall.GetExitCodeProcess(h, &code); err != nil {
+		return fmt.Errorf("code de sortie d'argus illisible: %w", err)
+	}
+	return jugerCode(int(code))
 }
 
 // executerEleve demande les privilèges administrateur pour un seul processus.
@@ -330,6 +341,10 @@ func prendreReferenceElevee(binaire, reference string) error {
 	defer syscall.CloseHandle(poignee)
 
 	kernel32 := syscall.NewLazyDLL("kernel32.dll")
-	kernel32.NewProc("WaitForSingleObject").Call(uintptr(poignee), 120000)
-	return nil
+	// Sans lire ce code, la console annonçait une référence prise alors que la
+	// commande avait échoué.
+	if r, _, _ := kernel32.NewProc("WaitForSingleObject").Call(uintptr(poignee), 120000); r == attenteEcoulee {
+		return fmt.Errorf("la prise de référence n'est pas terminée après deux minutes")
+	}
+	return jugerProcessus(poignee)
 }

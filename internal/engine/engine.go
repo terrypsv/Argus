@@ -192,6 +192,7 @@ func (r *Runner) Run() model.Report {
 	for i := range rep.Findings {
 		rep.Findings[i].Normalise()
 	}
+	rep.Neutraliser()
 	return rep
 }
 

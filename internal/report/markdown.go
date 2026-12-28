@@ -16,9 +16,9 @@ func Markdown(w io.Writer, rep model.Report) {
 		rep.Version, rep.FinishedAt.Format("2006-01-02 15:04:05 MST"),
 		rep.Author, rep.Repository)
 
-	fmt.Fprintf(w, "## Verdict\n\n**%s**\n\n", rep.Verdict)
+	fmt.Fprintf(w, "## Verdict\n\n**%s**\n\n", texteMD(rep.Verdict))
 	if rep.Profile != "" && rep.Profile != "workstation" {
-		fmt.Fprintf(w, "Scanned under the `%s` profile: some controls are waived by design for this class of machine.\n\n", rep.Profile)
+		fmt.Fprintf(w, "Scanned under the %s profile: some controls are waived by design for this class of machine.\n\n", codeMD(rep.Profile))
 	}
 
 	fmt.Fprintf(w, "| Axis | Score | Grade | Open issues | Accepted | Without exceptions | Coverage |\n| --- | --- | --- | --- | --- | --- | --- |\n")
@@ -42,10 +42,10 @@ func Markdown(w io.Writer, rep model.Report) {
 	fmt.Fprintf(w, "\n")
 
 	fmt.Fprintf(w, "## Host\n\n")
-	fmt.Fprintf(w, "- **Hostname:** %s\n", rep.Host.Hostname)
+	fmt.Fprintf(w, "- **Hostname:** %s\n", texteMD(rep.Host.Hostname))
 	fmt.Fprintf(w, "- **OS / Arch:** %s / %s\n", rep.Host.OS, rep.Host.Arch)
-	fmt.Fprintf(w, "- **Platform:** %s\n", rep.Host.Platform)
-	fmt.Fprintf(w, "- **Kernel:** %s\n", rep.Host.Kernel)
+	fmt.Fprintf(w, "- **Platform:** %s\n", texteMD(rep.Host.Platform))
+	fmt.Fprintf(w, "- **Kernel:** %s\n", texteMD(rep.Host.Kernel))
 	fmt.Fprintf(w, "- **CPUs:** %d\n\n", rep.Host.NumCPU)
 
 	// Issues grouped by category.
@@ -69,23 +69,23 @@ func Markdown(w io.Writer, rep model.Report) {
 		fmt.Fprintf(w, "_No open issues._\n\n")
 	}
 	for _, c := range cats {
-		fmt.Fprintf(w, "### %s\n\n", titreCategorie(c))
+		fmt.Fprintf(w, "### %s\n\n", texteMD(titreCategorie(c)))
 		for _, f := range byCat[c] {
-			fmt.Fprintf(w, "#### `[%s]` %s\n\n", f.Severity.String(), f.Title)
-			fmt.Fprintf(w, "- **ID:** `%s`\n", f.ID)
+			fmt.Fprintf(w, "#### `[%s]` %s\n\n", f.Severity.String(), texteMD(f.Title))
+			fmt.Fprintf(w, "- **ID:** %s\n", codeMD(f.ID))
 			if f.Detail != "" {
-				fmt.Fprintf(w, "- **Detail:** %s\n", f.Detail)
+				fmt.Fprintf(w, "- **Detail:** %s\n", texteMD(f.Detail))
 			}
 			if f.Remediation != "" {
-				fmt.Fprintf(w, "- **Remediation:** %s\n", f.Remediation)
+				fmt.Fprintf(w, "- **Remediation:** %s\n", texteMD(f.Remediation))
 			}
 			if f.Superseded != "" {
-				fmt.Fprintf(w, "- **Counted once, through:** `%s`\n", f.Superseded)
+				fmt.Fprintf(w, "- **Counted once, through:** %s\n", codeMD(f.Superseded))
 			}
 			if len(f.References) > 0 {
 				var refs []string
 				for _, r := range f.References {
-					refs = append(refs, fmt.Sprintf("%s `%s` (%s)", r.Framework, r.ID, r.Title))
+					refs = append(refs, fmt.Sprintf("%s %s (%s)", texteMD(string(r.Framework)), codeMD(r.ID), texteMD(r.Title)))
 				}
 				fmt.Fprintf(w, "- **References:** %s\n", strings.Join(refs, " - "))
 			}
@@ -94,11 +94,11 @@ func Markdown(w io.Writer, rep model.Report) {
 				// list is kept: a reader can scroll, and an auditor wants it.
 				fmt.Fprintf(w, "- **Evidence:**\n")
 				for _, e := range f.Evidence {
-					fmt.Fprintf(w, "  - `%s`\n", e)
+					fmt.Fprintf(w, "  - %s\n", codeMD(e))
 				}
 			}
 			if f.Err != "" {
-				fmt.Fprintf(w, "- **Check error:** %s\n", f.Err)
+				fmt.Fprintf(w, "- **Check error:** %s\n", texteMD(f.Err))
 			}
 			fmt.Fprintf(w, "\n")
 		}
@@ -110,9 +110,9 @@ func Markdown(w io.Writer, rep model.Report) {
 		fmt.Fprintf(w, "These controls could not be carried out, or not in full. ")
 		fmt.Fprintf(w, "The scores say nothing about them.\n\n")
 		for _, f := range blind {
-			fmt.Fprintf(w, "- `%s` %s. %s\n", f.ID, f.Title, strings.TrimSpace(f.Detail+" "+f.Err))
+			fmt.Fprintf(w, "- %s %s. %s\n", codeMD(f.ID), texteMD(f.Title), texteMD(strings.TrimSpace(f.Detail+" "+f.Err)))
 			for _, e := range f.Evidence {
-				fmt.Fprintf(w, "  - `%s`\n", e)
+				fmt.Fprintf(w, "  - %s\n", codeMD(e))
 			}
 		}
 		fmt.Fprintf(w, "\n")
@@ -128,8 +128,8 @@ func Markdown(w io.Writer, rep model.Report) {
 			if f.Accepted == "" {
 				continue
 			}
-			fmt.Fprintf(w, "| %s | %s | `%s` | %s |\n",
-				f.Severity.String(), f.Title, f.ID, f.Accepted)
+			fmt.Fprintf(w, "| %s | %s | %s | %s |\n",
+				f.Severity.String(), texteMD(f.Title), codeMD(f.ID), texteMD(f.Accepted))
 		}
 		fmt.Fprintf(w, "\n")
 	}
@@ -138,7 +138,7 @@ func Markdown(w io.Writer, rep model.Report) {
 	fmt.Fprintf(w, "<details>\n<summary>Passed controls (%d)</summary>\n\n", rep.Counts["passed"])
 	for _, f := range rep.Findings {
 		if f.Status() == model.StatePassed {
-			fmt.Fprintf(w, "- `%s` %s\n", f.ID, f.Title)
+			fmt.Fprintf(w, "- %s %s\n", codeMD(f.ID), texteMD(f.Title))
 		}
 	}
 	fmt.Fprintf(w, "\n</details>\n")
@@ -147,7 +147,7 @@ func Markdown(w io.Writer, rep model.Report) {
 	fmt.Fprintf(w, "\n<details>\n<summary>Inventories and context</summary>\n\n")
 	for _, f := range rep.Findings {
 		if f.Status() == model.StateInfo {
-			fmt.Fprintf(w, "- `%s` %s\n", f.ID, f.Title)
+			fmt.Fprintf(w, "- %s %s\n", codeMD(f.ID), texteMD(f.Title))
 		}
 	}
 	fmt.Fprintf(w, "\n</details>\n")
@@ -167,4 +167,31 @@ func titreCategorie(c string) string {
 		return c
 	}
 	return strings.ToUpper(c[:1]) + c[1:]
+}
+
+// echappementMD retire leur pouvoir aux caractères qui ouvrent une balise, un
+// lien, une zone de code ou une cellule. Les autres restent, pour que le fichier
+// se lise aussi sans rendu. L'antislash en fait partie, sinon un nom qui en
+// contient un annulerait l'échappement du caractère suivant.
+var echappementMD = strings.NewReplacer("\\", "\\\\", "&", "&amp;", "<", "&lt;", "[", "\\[", "|", "\\|", "`", "\\`")
+
+func texteMD(s string) string { return echappementMD.Replace(s) }
+
+// codeMD entoure un texte d'une zone de code qu'il ne peut pas refermer, en
+// prenant une suite d'accents graves plus longue que la sienne.
+func codeMD(s string) string {
+	plus, suite := 0, 0
+	for _, r := range s {
+		if r != '`' {
+			suite = 0
+			continue
+		}
+		suite++
+		plus = max(plus, suite)
+	}
+	if plus == 0 {
+		return "`" + s + "`"
+	}
+	borne := strings.Repeat("`", plus+1)
+	return borne + " " + s + " " + borne
 }
