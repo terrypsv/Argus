@@ -23,16 +23,11 @@ func verifySignatures(paths []string) (map[string]string, bool) {
 		return res, true
 	}
 
-	var quoted []string
-	for _, p := range paths {
-		quoted = append(quoted, "'"+strings.ReplaceAll(p, "'", "''")+"'")
-	}
-
 	// Only the common name of the subject is kept. The rest of the
 	// distinguished name, the locality and the country, tells the reader
 	// nothing they need at the moment they are deciding whether a system
 	// binary was replaced.
-	script := "@(" + strings.Join(quoted, ",") + ") | ForEach-Object { " +
+	script := psListe(paths) + " | ForEach-Object { " +
 		"$s = Get-AuthenticodeSignature -LiteralPath $_ -ErrorAction SilentlyContinue; " +
 		"if ($s -and $s.Status -eq 'Valid') { " +
 		"$n = $s.SignerCertificate.Subject -replace '^CN=([^,]+).*$','$1'; " +

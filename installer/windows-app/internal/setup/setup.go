@@ -541,7 +541,12 @@ func supprimerRaccourci() error {
 	return os.RemoveAll(dossier)
 }
 
-func echapperPS(s string) string { return strings.ReplaceAll(s, "'", "''") }
+// echapperPS double chaque apostrophe d'une chaine PowerShell. PowerShell en
+// reconnait cinq: l'apostrophe droite et quatre typographiques.
+func echapperPS(s string) string {
+	return strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019",
+		"\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b").Replace(s)
+}
 
 // executer lance un programme sans ouvrir de fenetre et renvoie sa sortie.
 func executer(nom string, args ...string) (string, error) {
