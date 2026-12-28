@@ -439,7 +439,16 @@ s'installe, l'identifiant du constat ne change pas : `RUN-INV` reste `RUN-INV`,
 avec simplement une ligne de plus. Argus compare donc ligne à ligne les
 inventaires où une addition constitue elle-même un signal : ports en écoute,
 entrées de démarrage, binaires SUID, membres du groupe Administrateurs,
-extensions noyau, racines de confiance, dérive d'empreintes.
+extensions noyau et de navigateur, racines de confiance, dérive d'empreintes. Un
+inventaire qui vient d'apparaître est comparé à une liste vide.
+
+La comparaison porte sur ce qui **identifie** une ligne. Un PID, l'adresse d'une
+extension noyau ou la version d'une extension changent sans que rien n'arrive, un
+redémarrage ou une mise à jour ne produit donc pas de changement. Une extension
+de navigateur qui gagne une permission, elle, en produit un.
+
+Argus avertit quand les deux rapports viennent de machines, de profils ou de
+versions différents : les écarts peuvent alors venir de là.
 
 Les ports de la plage dynamique IANA (≥ 49152) sont exclus de la comparaison :
 les points de terminaison RPC Windows et les sockets éphémères Linux en

@@ -412,13 +412,12 @@ func runDiff() int {
 		fmt.Fprintf(os.Stderr, "lecture impossible de %s: %v\n", paths[1], err)
 		return codeEchec
 	}
-	if oldRep.Host.Hostname != newRep.Host.Hostname {
-		fmt.Fprintf(os.Stderr, "attention: les deux rapports viennent de machines différentes (%s et %s)\n",
-			oldRep.Host.Hostname, newRep.Host.Hostname)
-	}
-
 	d := report.Compare(oldRep, newRep)
 	if *sortieJSON != "" {
+		// À l'écran, la comparaison les affiche elle-même.
+		for _, a := range d.Warnings {
+			fmt.Fprintf(os.Stderr, "attention : %s\n", a)
+		}
 		f, err := os.Create(*sortieJSON)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "écriture impossible de %s: %v\n", *sortieJSON, err)

@@ -37,6 +37,7 @@ type diffJSON struct {
 	IntegrityBefore int              `json:"integrity_before"`
 	IntegrityAfter  int              `json:"integrity_after"`
 	Alarming        int              `json:"alarming"`
+	Warnings        []string         `json:"warnings,omitempty"`
 	Changes         []changementJSON `json:"changes"`
 }
 
@@ -55,6 +56,7 @@ func JSONDiff(w io.Writer, d Diff) error {
 		IntegrityBefore: d.Old.Integrity.Score,
 		IntegrityAfter:  d.New.Integrity.Score,
 		Alarming:        d.Alarming,
+		Warnings:        d.Warnings,
 		Changes:         make([]changementJSON, 0, len(d.Changes)),
 	}
 	for _, c := range d.Changes {

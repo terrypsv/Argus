@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -25,19 +24,6 @@ const (
 	KindBlind = "unevaluated"
 )
 
-// watchedInventories are findings whose evidence list is an inventory, where a
-// new line is itself the security signal. The finding ID never changes - a port
-// that opens or an autostart entry that appears only shows up inside it. This
-// is where an intrusion is usually visible first.
-var watchedInventories = map[string]bool{
-	"NET-LISTEN": true, "RUN-INV": true, "RUN-SIGNED": true, "RUN-SUSP": true,
-	"SUID-INV": true, "SUID-SUSP": true, "LA-INV": true, "LA-SUSP": true,
-	"TASK-SUSP": true, "TASK-SIGNED": true, "CRON-SUSP": true, "SVC-SUSP": true,
-	"PROC-DELETED": true, "PROC-TEMPEXEC": true, "PROC-MEMFD": true,
-	"ADM-LIST": true, "ACC-UID0": true, "INTEG-CHANGED": true, "KEXT-3RD": true,
-	"CERT-ROOT-INV": true, "CERT-LOCAL": true, "CERT-INTERCEPT": true,
-}
-
 // Change is one difference between two scans.
 type Change struct {
 	Kind     string         `json:"kind"`
@@ -55,6 +41,8 @@ type Diff struct {
 	New      model.Report
 	Changes  []Change
 	Alarming int
+	// Warnings say why the two reports may not be comparable as they stand.
+	Warnings []string
 }
 
 // LoadReport reads a JSON report produced by a previous scan.
@@ -94,11 +82,10 @@ func noisyEvidence(id, line string) bool {
 	if id != "NET-LISTEN" {
 		return false
 	}
-	i := strings.Index(line, "tcp/")
-	if i < 0 {
+	proto, rest, ok := strings.Cut(line, "/")
+	if !ok || strings.Trim(proto, "6") != "tcp" && strings.Trim(proto, "6") != "udp" {
 		return false
 	}
-	rest := line[i+4:]
 	if end := strings.IndexAny(rest, " ("); end > 0 {
 		rest = rest[:end]
 	}
@@ -111,16 +98,10 @@ func noisyEvidence(id, line string) bool {
 
 // Compare produces the ordered list of differences between two scans.
 func Compare(oldRep, newRep model.Report) Diff {
-	d := Diff{Old: oldRep, New: newRep}
+	d := Diff{Old: oldRep, New: newRep, Warnings: comparisonWarnings(oldRep, newRep)}
 
-	oldByID := map[string]model.Finding{}
-	for _, f := range oldRep.Findings {
-		oldByID[f.ID] = f
-	}
-	newByID := map[string]model.Finding{}
-	for _, f := range newRep.Findings {
-		newByID[f.ID] = f
-	}
+	oldOrder, oldByID := groupByID(oldRep.Findings)
+	newOrder, newByID := groupByID(newRep.Findings)
 
 	// An accepted finding is not an open problem: waiving one should read as a
 	// resolution in the diff, not linger as an unchanged failure.
@@ -132,7 +113,8 @@ func Compare(oldRep, newRep model.Report) Diff {
 	// counterpart share a family, the part of the ID before the first dash, but
 	// rarely an ID: BL-OFF becomes BL-UNKNOWN.
 	blindFamilies, announced := map[string]bool{}, map[string]bool{}
-	for _, nf := range newRep.Findings {
+	for _, id := range newOrder {
+		nf := newByID[id]
 		if nf.Status() != model.StateUnevaluated {
 			continue
 		}
@@ -148,7 +130,8 @@ func Compare(oldRep, newRep model.Report) Diff {
 	}
 
 	// Appeared or changed severity.
-	for _, nf := range newRep.Findings {
+	for _, id := range newOrder {
+		nf := newByID[id]
 		of, existed := oldByID[nf.ID]
 		if !isProblem(nf) {
 			continue
@@ -177,7 +160,8 @@ func Compare(oldRep, newRep model.Report) Diff {
 	}
 
 	// Resolved.
-	for _, of := range oldRep.Findings {
+	for _, id := range oldOrder {
+		of := oldByID[id]
 		if !isProblem(of) {
 			continue
 		}
@@ -201,50 +185,49 @@ func Compare(oldRep, newRep model.Report) Diff {
 		}
 	}
 
-	// Evidence-level changes on watched inventories.
-	for _, nf := range newRep.Findings {
-		if !watchedInventories[nf.ID] {
+	// Evidence-level changes on watched inventories. One that was absent is
+	// compared with an empty list, or its first entry would go unseen.
+	oldBlind := map[string]bool{}
+	for _, f := range oldByID {
+		if f.Status() == model.StateUnevaluated {
+			oldBlind[familyOf(f.ID)] = true
+		}
+	}
+	line := func(kind string, f model.Finding, l string) {
+		d.Changes = append(d.Changes, Change{
+			Kind: kind, ID: f.ID, Category: f.Category,
+			Title: f.Title, Line: l, Alarming: kind == KindAppeared,
+		})
+	}
+	for _, id := range newOrder {
+		nf := newByID[id]
+		if !watchedInventories[id] || nf.Status() == model.StateUnevaluated {
 			continue
 		}
-		of, existed := oldByID[nf.ID]
-		if !existed || of.Status() == model.StateUnevaluated || nf.Status() == model.StateUnevaluated {
-			continue
+		of, existed := oldByID[id]
+		if of.Status() == model.StateUnevaluated && existed || !existed && oldBlind[familyOf(id)] {
+			continue // nobody had looked: what is there now is not new
 		}
-		before, after := map[string]bool{}, map[string]bool{}
-		for _, l := range of.Evidence {
-			if !noisyEvidence(of.ID, l) {
-				before[l] = true
-			}
-		}
-		for _, l := range nf.Evidence {
-			if !noisyEvidence(nf.ID, l) {
-				after[l] = true
-			}
-		}
-		var added, removed []string
-		for l := range after {
-			if !before[l] {
-				added = append(added, l)
-			}
-		}
-		for l := range before {
-			if !after[l] {
-				removed = append(removed, l)
-			}
-		}
-		sort.Strings(added)
-		sort.Strings(removed)
+		added, removed := compareInventory(of, nf)
 		for _, l := range added {
-			d.Changes = append(d.Changes, Change{
-				Kind: KindAppeared, ID: nf.ID, Category: nf.Category,
-				Title: nf.Title, Line: l, Alarming: true,
-			})
+			line(KindAppeared, nf, l)
 		}
 		for _, l := range removed {
-			d.Changes = append(d.Changes, Change{
-				Kind: KindDisappeared, ID: nf.ID, Category: nf.Category,
-				Title: nf.Title, Line: l,
-			})
+			line(KindDisappeared, nf, l)
+		}
+	}
+	// An inventory that is gone altogether has lost all its lines. A problem that
+	// is gone is already listed as resolved.
+	for _, id := range oldOrder {
+		of := oldByID[id]
+		_, still := newByID[id]
+		if still || !watchedInventories[id] || isProblem(of) ||
+			of.Status() == model.StateUnevaluated || blindFamilies[familyOf(id)] {
+			continue
+		}
+		_, removed := compareInventory(of, model.Finding{ID: id})
+		for _, l := range removed {
+			line(KindDisappeared, of, l)
 		}
 	}
 
@@ -288,6 +271,13 @@ func ConsoleDiff(w io.Writer, d Diff, color bool) {
 	fmt.Fprintf(w, "  INTÉGRITÉ     %3d -> %3d  (%s)\n\n",
 		d.Old.Integrity.Score, d.New.Integrity.Score,
 		deltaStr(d.Old.Integrity.Score, d.New.Integrity.Score))
+
+	for _, a := range d.Warnings {
+		fmt.Fprintf(w, "  %sattention : %s%s\n", p.yellow, a, p.reset)
+	}
+	if len(d.Warnings) > 0 {
+		fmt.Fprintln(w)
+	}
 
 	if len(d.Changes) == 0 {
 		fmt.Fprintf(w, "%s  Rien n'a changé entre les deux analyses.%s\n", p.green, p.reset)
