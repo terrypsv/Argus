@@ -67,6 +67,24 @@ func TestLesArgumentsDeLaPageSontVerifies(t *testing.T) {
 	}
 }
 
+func TestProgramDataNEstPasRepris(t *testing.T) {
+	partage := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(partage, "Argus"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(partage, "Argus", "argus-baseline.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dossier, _ := donneesDEssai(t)
+	t.Setenv("ProgramData", partage)
+	if _, err := dossierDonnees(); err != nil {
+		t.Fatal(err)
+	}
+	if fichierExiste(filepath.Join(dossier, "argus-baseline.json")) {
+		t.Error("une référence déposée dans ProgramData a été adoptée")
+	}
+}
+
 func TestUnReglageFalsifieRevientAuProfilOrdinaire(t *testing.T) {
 	dossier, _ := donneesDEssai(t)
 	if err := os.WriteFile(filepath.Join(dossier, "reglages.json"), []byte(`{"profil":"\"><script>"}`), 0o600); err != nil {

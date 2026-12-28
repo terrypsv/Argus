@@ -36,7 +36,7 @@ sortie appartiennent à un compte ordinaire.
 | Menace | État |
 |---|---|
 | Référence, dérogation ou profil modifiés par un programme sans droits, puis lus par une analyse élevée | À traiter, #109 |
-| Rapport écrit à travers un lien posé à l'avance | À traiter, #109 |
+| Rapport écrit à travers un lien posé à l'avance | Traité par #109, test `fichier_test.go` |
 | Commande préparée dans un dossier temporaire puis exécutée en administrateur | À traiter, #111 |
 | Copie d'Argus prise hors du dossier d'installation, puis élevée | À traiter, #111 |
 
@@ -118,7 +118,8 @@ réglage du système et n'envoie rien.
 
 Le vrai risque est un rapport déjà écrit. Produit en administrateur puis laissé
 lisible, il donne à un compte ordinaire ce qu'il n'aurait pas pu relever lui-même.
-Restreindre ces droits est suivi par #109.
+Depuis #109, un rapport n'est donc lisible que par son
+propriétaire.
 
 ## Les rapports sont des données sensibles
 

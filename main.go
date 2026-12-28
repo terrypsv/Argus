@@ -9,8 +9,6 @@
 package main
 
 import (
-	"bufio"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -23,6 +21,7 @@ import (
 
 	"github.com/terrypsv/Argus/internal/checks"
 	"github.com/terrypsv/Argus/internal/engine"
+	"github.com/terrypsv/Argus/internal/fichier"
 	"github.com/terrypsv/Argus/internal/model"
 	"github.com/terrypsv/Argus/internal/report"
 	"github.com/terrypsv/Argus/internal/webui"
@@ -144,16 +143,14 @@ func runScan() int {
 	// Optional file outputs.
 	ecrits := true
 	if *outDir != "" {
-		// Un dossier impossible à créer se dit à l'écriture du premier rapport.
-		_ = os.MkdirAll(*outDir, 0o755)
-		ecrits = writeJSON(filepath.Join(*outDir, "argus-report.json"), rep) && ecrits
-		ecrits = writeMD(filepath.Join(*outDir, "argus-report.md"), rep) && ecrits
+		ecrits = writeJSON(filepath.Join(*outDir, "argus-report.json"), fichier.RapportEnDossier, rep) && ecrits
+		ecrits = writeMD(filepath.Join(*outDir, "argus-report.md"), fichier.RapportEnDossier, rep) && ecrits
 	}
 	if *jsonPath != "" {
-		ecrits = writeJSON(*jsonPath, rep) && ecrits
+		ecrits = writeJSON(*jsonPath, fichier.Rapport, rep) && ecrits
 	}
 	if *mdPath != "" {
-		ecrits = writeMD(*mdPath, rep) && ecrits
+		ecrits = writeMD(*mdPath, fichier.Rapport, rep) && ecrits
 	}
 
 	// Un seuil franchi l'emporte sur un rapport non écrit. L'inverse laisserait
@@ -264,29 +261,20 @@ func runBaseline() int {
 	return codeOK
 }
 
-func writeJSON(path string, rep model.Report) bool {
-	return ecrireRapport("JSON", path, func(w io.Writer) error { return report.JSON(w, rep) })
+func writeJSON(path string, opt fichier.Options, rep model.Report) bool {
+	return ecrireRapport("JSON", path, opt, func(w io.Writer) error { return report.JSON(w, rep) })
 }
 
-func writeMD(path string, rep model.Report) bool {
-	return ecrireRapport("Markdown", path, func(w io.Writer) error {
+func writeMD(path string, opt fichier.Options, rep model.Report) bool {
+	return ecrireRapport("Markdown", path, opt, func(w io.Writer) error {
 		report.Markdown(w, rep)
 		return nil
 	})
 }
 
 // ecrireRapport écrit un rapport et dit s'il l'est en entier.
-//
-// Le tampon retient la première erreur d'écriture et la rend à la fin, ce qui
-// couvre aussi le Markdown, dont l'écriture ligne à ligne ne vérifie rien. Un
-// disque plein peut enfin ne se dire qu'à la fermeture.
-func ecrireRapport(format, path string, ecrire func(io.Writer) error) bool {
-	f, err := os.Create(path)
-	if err == nil {
-		tampon := bufio.NewWriter(f)
-		err = errors.Join(ecrire(tampon), tampon.Flush(), f.Close())
-	}
-	if err != nil {
+func ecrireRapport(format, path string, opt fichier.Options, ecrire func(io.Writer) error) bool {
+	if err := fichier.Ecrire(path, opt, ecrire); err != nil {
 		fmt.Fprintf(os.Stderr, "rapport %s non écrit dans %s: %v\n", format, path, err)
 		return false
 	}
@@ -419,16 +407,7 @@ func runDiff() int {
 		for _, a := range d.Warnings {
 			fmt.Fprintf(os.Stderr, "attention : %s\n", a)
 		}
-		f, err := os.Create(*sortieJSON)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "écriture impossible de %s: %v\n", *sortieJSON, err)
-			return codeEchec
-		}
-		err = report.JSONDiff(f, d)
-		// Un disque plein peut ne se dire qu'à la fermeture.
-		if errFermeture := f.Close(); err == nil {
-			err = errFermeture
-		}
+		err := fichier.Ecrire(*sortieJSON, fichier.Rapport, func(w io.Writer) error { return report.JSONDiff(w, d) })
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "écriture impossible de %s: %v\n", *sortieJSON, err)
 			return codeEchec

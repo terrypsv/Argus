@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/terrypsv/Argus/internal/engine"
+	"github.com/terrypsv/Argus/internal/fichier"
 	"github.com/terrypsv/Argus/internal/model"
 )
 
@@ -59,7 +60,11 @@ func WriteBaseline(path string, paths []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	err = fichier.Ecrire(path, fichier.Options{Mode: 0o600}, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+	if err != nil {
 		return 0, err
 	}
 	return len(b.Files), nil

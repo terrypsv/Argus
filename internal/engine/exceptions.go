@@ -3,10 +3,12 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/terrypsv/Argus/internal/fichier"
 	"github.com/terrypsv/Argus/internal/model"
 )
 
@@ -72,7 +74,12 @@ func SaveExceptions(path string, ef ExceptionFile) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(raw, '\n'), 0o644)
+	// Lisible par tous: une analyse lancée sous un autre compte doit connaître les
+	// décisions prises.
+	return fichier.Ecrire(path, fichier.Options{Mode: 0o644}, func(w io.Writer) error {
+		_, err := w.Write(append(raw, '\n'))
+		return err
+	})
 }
 
 // AddException inserts an exception, replacing any existing one with the same ID.
