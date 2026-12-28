@@ -11,9 +11,9 @@
       "raison": "SHA-1 sert d'identifiant de certificat, l'empreinte que Windows et macOS affichent. Aucune decision de confiance ne repose dessus."
     },
     {
-      "path": "internal/engine/host_darwin\\.go$",
-      "rules": ["G204"],
-      "raison": "Commandes constantes de lecture de la version du systeme."
+      "path": "internal/outil/outil(_windows)?\\.go$",
+      "rules": ["G103", "G204", "G702"],
+      "raison": "Seul endroit qui lance les outils du systeme. Le chemin est cherche dans les dossiers du systeme et l'environnement est reconstruit. L'appel non sur demande son dossier a Windows."
     },
     {
       "path": "internal/engine/exceptions\\.go$",

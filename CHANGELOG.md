@@ -11,8 +11,27 @@ de version décrit une conséquence.
 
 ## [Non publié]
 
+### Sécurité
+
+- Argus ne lance que les outils du système. Il les cherchait dans le PATH et leur
+  passait tout l'environnement reçu, ce qui laissait un programme sans droits
+  glisser un faux `codesign`, une bibliothèque préchargée ou un module PowerShell
+  dans une analyse élevée, et fausser son verdict. Le programme vient désormais
+  des dossiers du système et l'environnement est reconstruit (#111).
+
+### Ajouté
+
+- `argus diff` et la console avertissent quand les deux rapports viennent de
+  machines, de profils ou de versions d'Argus différents. La comparaison en JSON
+  gagne le champ `warnings` (#114).
+
 ### Corrigé
 
+- La langue du compte n'est plus transmise aux outils sous Linux et macOS. La
+  réponse de `ufw`, traduite sur un système en français, n'était pas reconnue
+  (#104).
+- La lecture de la version du système a un délai maximal. Un outil bloqué
+  empêchait l'analyse de commencer (#111).
 - `argus diff` ne regardait pas tous les inventaires. Un second binaire altéré,
   une seconde extension de navigateur à permissions étendues ou une première
   extension noyau tierce n'apparaissaient pas. Tous sont comparés, y compris quand
@@ -21,12 +40,6 @@ de version décrit une conséquence.
 - Un redémarrage ou une mise à jour d'extension ne produit plus de faux
   changements. Un même identifiant répété dans un rapport est comparé en entier
   (#114).
-
-### Ajouté
-
-- `argus diff` et la console avertissent quand les deux rapports viennent de
-  machines, de profils ou de versions d'Argus différents. La comparaison en JSON
-  gagne le champ `warnings` (#114).
 
 ## [1.4.1] - 2026-12-28
 
