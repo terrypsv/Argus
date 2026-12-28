@@ -89,6 +89,9 @@ func TestCodesDeSortie(t *testing.T) {
 		{"diff à trois rapports", codeUsage, []string{"diff", "avant.json", "apres.json", "avant.json"}},
 		{"diff, option perdue", codeUsage, []string{"diff", "--json", "d.json", "avant.json", "apres.json", "--fail-on-change"}},
 
+		{"progression vers un fichier", codeUsage, []string{"scan", "--quiet", "--progression", "avant.json"}},
+		{"progression sans console", codeUsage, []string{"scan", "--quiet", "--progression", "0123456789abcdef0123456789abcdef"}},
+
 		{"note sous le seuil", codeNote, []string{"scan", "--quiet", "--fail-under", "101"}},
 		{"intégrité sous le seuil", codeIntegrite, []string{"scan", "--quiet", "--fail-under-integrity", "100"}},
 		{"trop de non évalués", codeNonEvalues, []string{"scan", "--quiet", "--max-unevaluated", "0"}},

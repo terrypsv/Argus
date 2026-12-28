@@ -104,6 +104,7 @@ func runScan() int {
 	failUnder := fs.Int("fail-under", -1, "exit with code 2 if the overall score is below this value (for CI)")
 	failIntegrity := fs.Int("fail-under-integrity", -1, "exit with code 3 if the integrity score is below this value")
 	maxBlind := fs.Int("max-unevaluated", -1, "exit with code 5 if more than this many controls could not be evaluated")
+	progression := fs.String("progression", "", "réservée à la console Argus, canal où suivre l'avancement")
 	if code, suite := lireOptions(fs, os.Args[1:]); !suite {
 		return code
 	}
@@ -129,6 +130,15 @@ func runScan() int {
 	runner := engine.New(controles(), cfg)
 	if *quiet {
 		runner.Context().Log = nil
+	}
+	if *progression != "" {
+		canal, err := ouvrirProgression(*progression)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return codeUsage
+		}
+		defer canal.Close()
+		runner.Context().Log = suiviVers(canal)
 	}
 	rep := runner.Run()
 	checks.Terminer()

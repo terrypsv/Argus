@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,13 +16,26 @@ import (
 
 // localiserArgus trouve la ligne de commande sur cette machine.
 //
-// Trois endroits, dans cet ordre: à côté de la console, ce qui est le cas après
-// une installation normale; dans le PATH, que l'installeur configure; puis le
-// répertoire courant, qui sert pendant le développement.
+// D'abord à côté de la console, ce qui est le cas après une installation
+// normale, puis dans le PATH, que l'installeur configure. L'ordre compte.
+// Chercher d'abord dans le PATH reviendrait à lancer une version d'Argus
+// différente de celle installée avec la console. Le répertoire courant n'est
+// jamais consulté, il dépend de celui qui lance la console.
 //
-// L'ordre compte. Chercher d'abord dans le PATH reviendrait à lancer une
-// version d'Argus différente de celle installée avec la console.
+// Une console déjà élevée, comme celle de la tâche planifiée, donne ses droits à
+// ce qu'elle lance. Elle n'accepte donc que la copie installée et vérifiée.
 func localiserArgus() (string, error) {
+	chemin, err := chercherArgus()
+	if err == nil && consoleElevee() {
+		err = verifierInstallation(chemin)
+	}
+	if err != nil {
+		return "", err
+	}
+	return chemin, nil
+}
+
+func chercherArgus() (string, error) {
 	nom := "argus"
 	if estWindows() {
 		nom = "argus.exe"
@@ -34,9 +48,6 @@ func localiserArgus() (string, error) {
 	}
 	if chemin, err := exec.LookPath(nom); err == nil {
 		return chemin, nil
-	}
-	if fichierExiste(nom) {
-		return filepath.Abs(nom)
 	}
 	return "", fmt.Errorf("le programme %s est introuvable, ni à côté de la console ni dans le PATH", nom)
 }
@@ -161,10 +172,8 @@ func nomLisible(interne string) string {
 // lancerAnalyse exécute une analyse et renvoie le chemin du rapport produit.
 //
 // La progression est lue au fil de l'eau. Sans élévation, elle arrive par la
-// sortie d'erreur du processus; avec élévation, celui-ci est un processus
-// séparé dont on ne peut rien lire, alors il écrit dans un fichier que l'on
-// suit. Le détour par un fichier de commandes sert uniquement à cela: c'est le
-// seul moyen de rediriger la sortie d'un programme lancé en administrateur.
+// sortie d'erreur du processus. Avec élévation, celui-ci est un processus séparé
+// dont on ne peut rien lire, et il écrit dans un tube que la console a créé.
 func lancerAnalyse(binaire string, opt OptionsAnalyse, suivi *Analyse) (string, error) {
 	dossier, err := dossierAnalyses()
 	if err != nil {
@@ -237,12 +246,7 @@ func analyseOrdinaire(binaire string, args []string, suivi *Analyse) error {
 	suivi.processus = cmd
 	suivi.mu.Unlock()
 
-	lecteur := bufio.NewScanner(flux)
-	for lecteur.Scan() {
-		if nom := extraireEtape(lecteur.Text()); nom != "" {
-			suivi.noter(nomLisible(nom))
-		}
-	}
+	lireLignes(flux, suivi.noterLigne)
 	var sortie *exec.ExitError
 	if err := cmd.Wait(); errors.As(err, &sortie) {
 		return jugerCode(sortie.ExitCode())
@@ -268,6 +272,21 @@ func jugerCode(code int) error {
 		return fmt.Errorf("argus n'a pas pu aller au bout, son résultat n'a peut-être pas pu être écrit")
 	}
 	return fmt.Errorf("argus s'est arrêté de façon anormale (code %d)", code)
+}
+
+// lireLignes passe chaque ligne d'un flux à recevoir, jusqu'à sa fin.
+func lireLignes(flux io.Reader, recevoir func(string)) {
+	lecteur := bufio.NewScanner(flux)
+	for lecteur.Scan() {
+		recevoir(lecteur.Text())
+	}
+}
+
+// noterLigne retient l'étape que porte une ligne de progression, s'il y en a une.
+func (a *Analyse) noterLigne(ligne string) {
+	if nom := extraireEtape(ligne); nom != "" {
+		a.noter(nomLisible(nom))
+	}
 }
 
 // extraireEtape reconnaît une ligne de progression.

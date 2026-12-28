@@ -37,6 +37,14 @@ de version décrit une conséquence.
   appartient (#109).
 - La console ne reprend plus rien de `ProgramData`, où tout compte pouvait
   déposer une fausse référence ou de fausses dérogations (#109).
+- La console élève `argus.exe` directement. Elle écrivait un fichier de commandes
+  dans le dossier temporaire puis l'élevait, et un programme sans droits pouvait
+  le réécrire entre les deux. La demande d'autorisation nomme désormais Argus
+  (#111).
+- Seul l'Argus installé dans Program Files, et dont l'empreinte correspond au
+  manifeste de l'installeur, reçoit les droits d'administration. Un Argus installé
+  ailleurs analyse encore, sans ces droits. Cela vaut aussi pour la tâche
+  planifiée (#111).
 
 ### Modifié
 

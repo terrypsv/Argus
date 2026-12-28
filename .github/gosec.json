@@ -56,7 +56,7 @@
       "raison": "Convertisseur en ligne de commande: il ecrit le fichier nomme par l'utilisateur, ou la sortie standard."
     },
     {
-      "path": "cmd/argus-console/(argus|comparaison|exceptions|rapport|reference|reglages|stockage|systeme_windows)\\.go$",
+      "path": "cmd/argus-console/(argus|comparaison|exceptions|rapport|reference|reglages|stockage|systeme_windows|elevation_windows)\\.go$",
       "rules": ["G103", "G104", "G115", "G122", "G204", "G301", "G304", "G306", "G703"],
       "raison": "La console lit et range les rapports dans le dossier de l'utilisateur, lance argus.exe et appelle l'API Windows. Suivi par #109, #110 et #111."
     },
