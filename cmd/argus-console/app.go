@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,6 +172,9 @@ func (a *App) Accepter(id, motif, par string, jours int) error {
 	if strings.TrimSpace(motif) == "" {
 		return fmt.Errorf("un motif est obligatoire")
 	}
+	if !a.constatConnu(id) {
+		return fmt.Errorf("aucune analyse conservée ne porte ce constat")
+	}
 
 	args := []string{"accept", id, "--reason", motif}
 	if strings.TrimSpace(par) != "" {
@@ -193,12 +197,39 @@ func (a *App) Revoquer(id string) error {
 	if a.binaire == "" {
 		return fmt.Errorf("le programme argus est introuvable sur cette machine")
 	}
+	exceptions, err := a.LesExceptions()
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(exceptions, func(e Exception) bool { return e.ID == id }) {
+		return fmt.Errorf("ce constat n'est pas assumé")
+	}
 	args := []string{"unaccept", id}
 	if c, err := cheminExceptions(); err == nil {
 		args = append(args, "--exceptions", c)
 	}
-	_, err := executerCommande(a.binaire, args...)
+	_, err = executerCommande(a.binaire, args...)
 	return err
+}
+
+// constatConnu dit si une analyse conservée, ou une décision déjà prise, porte
+// cet identifiant. La page ne peut ainsi faire assumer que ce qui a été vu.
+func (a *App) constatConnu(id string) bool {
+	if exceptions, err := a.LesExceptions(); err == nil &&
+		slices.ContainsFunc(exceptions, func(e Exception) bool { return e.ID == id }) {
+		return true
+	}
+	chemins, err := analysesConservees()
+	if err != nil {
+		return false
+	}
+	for _, c := range chemins {
+		if b, err := lireBulletin(c); err == nil &&
+			slices.ContainsFunc(b.Constats, func(f Constat) bool { return f.ID == id }) {
+			return true
+		}
+	}
+	return false
 }
 
 // PrendreReference enregistre les empreintes des fichiers critiques.

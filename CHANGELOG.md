@@ -18,6 +18,22 @@ de version décrit une conséquence.
   glisser un faux `codesign`, une bibliothèque préchargée ou un module PowerShell
   dans une analyse élevée, et fausser son verdict. Le programme vient désormais
   des dossiers du système et l'environnement est reconstruit (#111).
+- Un texte piégé dans un rapport ne peut plus s'exécuter dans la console. Un
+  identifiant ou un motif contenant un guillemet y lançait un script, capable
+  d'accepter un constat ou de reprendre la référence. Tout texte est échappé
+  d'office, et la page n'accepte que son propre script (#110).
+- L'adresse d'`argus serve` ne sert qu'une fois. Elle se voit dans la ligne de
+  commande du navigateur, que les autres comptes lisent sous Linux. Le rapport
+  refuse aussi tout autre nom d'hôte que le sien (#110).
+- `argus serve` n'ouvre plus le navigateur avec les droits d'administration, et
+  dit comment afficher le rapport sous son compte (#110).
+- La console vérifie ce que sa page demande. Un chemin réseau, un fichier hors de
+  l'historique ou un constat inconnu sont refusés (#110).
+
+### Modifié
+
+- Le rapport navigateur s'ouvre sur `argus.localhost`, pour se distinguer des
+  autres outils ouverts sur la machine (#110).
 
 ### Ajouté
 
