@@ -26,8 +26,13 @@
       "raison": "argus diff ouvre les deux rapports nommes sur la ligne de commande."
     },
     {
-      "path": "internal/webui/webui\\.go$",
-      "rules": ["G204"],
+      "path": "internal/webui/acces\\.go$",
+      "rules": ["G124"],
+      "raison": "Cookie HttpOnly et SameSite=Strict, sans Secure: le serveur local parle HTTP sur la boucle locale, et Safari y refuserait le cookie."
+    },
+    {
+      "path": "internal/webui/(webui|privilege_windows)\\.go$",
+      "rules": ["G103", "G204"],
       "raison": "Ouverture du navigateur sur l'adresse locale composee par Argus, sans interpreteur. Suivi par #110."
     },
     {

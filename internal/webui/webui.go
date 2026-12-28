@@ -4,21 +4,20 @@
 // The design constraints come from what Argus is. A security report must not be
 // reachable from the network, not even for a second, so the listener binds to
 // the loopback interface on a port the kernel picks. Any other local process
-// could still reach that port, so a single-use token is required on every
-// request. And because a scanner has no business outliving its own report, the
+// could still reach that port, so the address carries a single-use token that
+// the first page trades for a cookie, see acces.go. And because a scanner has no business outliving its own report, the
 // server shuts itself down once the page stops answering.
 package webui
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
@@ -38,7 +37,6 @@ const idleTimeout = 45 * time.Second
 
 type server struct {
 	report model.Report
-	token  string
 
 	mu       sync.Mutex
 	lastSeen time.Time
@@ -48,39 +46,37 @@ type server struct {
 
 // Serve renders the report in the browser and blocks until the page is closed.
 func Serve(rep model.Report, out io.Writer, openBrowser bool) error {
-	token, err := randomToken()
+	ecoutes, port, err := ecouter()
+	if err != nil {
+		return fmt.Errorf("cannot open a local listener: %w", err)
+	}
+	a, err := nouvelAcces(port)
 	if err != nil {
 		return fmt.Errorf("cannot generate an access token: %w", err)
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return fmt.Errorf("cannot open a local listener: %w", err)
-	}
-
 	s := &server{
 		report:   rep,
-		token:    token,
 		lastSeen: time.Now(),
 		done:     make(chan struct{}),
 	}
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", s.guard(s.handleIndex))
-	mux.HandleFunc("/report.json", s.guard(s.handleReport))
-	mux.HandleFunc("/ping", s.guard(s.handlePing))
-	mux.HandleFunc("/quit", s.guard(s.handleQuit))
-
 	httpSrv := &http.Server{
-		Handler:           mux,
+		Handler:           a.garder(s.routes()),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	url := fmt.Sprintf("http://%s/?t=%s", ln.Addr().String(), token)
+	url := a.adresse()
 	fmt.Fprintf(out, "\nRapport interactif : %s\n", url)
-	fmt.Fprintf(out, "La fenetre se ferme toute seule quand vous quittez la page.\n")
+	fmt.Fprintf(out, "Cette adresse ne sert qu'une fois. Le rapport se ferme tout seul quand vous quittez la page.\n")
 
-	if openBrowser {
+	switch {
+	case !openBrowser:
+	case privilegie():
+		// Un navigateur lancé d'ici aurait tous les droits, sur tout le web.
+		fmt.Fprintf(out, "\nArgus a les droits d'administration, il n'ouvre donc pas le navigateur. Ouvrez l'adresse\n"+
+			"vous-même, ou enregistrez le rapport puis affichez-le sous votre compte :\n"+
+			"  argus scan --json rapport.json\n  argus serve --report rapport.json\n")
+	default:
 		_ = open(url)
 	}
 
@@ -92,24 +88,29 @@ func Serve(rep model.Report, out io.Writer, openBrowser bool) error {
 		_ = httpSrv.Shutdown(ctx)
 	}()
 
-	if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		return err
+	fins := make(chan error, len(ecoutes))
+	for _, l := range ecoutes {
+		go func() { fins <- httpSrv.Serve(l) }()
+	}
+	for range ecoutes {
+		if err := <-fins; err != nil && err != http.ErrServerClosed {
+			_ = httpSrv.Close()
+			return err
+		}
 	}
 	return nil
 }
 
-// guard rejects any request that does not carry the token, and refreshes the
-// idle deadline for the ones that do.
-func (s *server) guard(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		got := r.URL.Query().Get("t")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
-			http.Error(w, "invalid or missing token", http.StatusForbidden)
-			return
-		}
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/{$}", s.handleIndex)
+	mux.HandleFunc("/report.json", s.handleReport)
+	mux.HandleFunc("/ping", s.handlePing)
+	mux.HandleFunc("/quit", s.handleQuit)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.touch()
-		next(w, r)
-	}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (s *server) touch() {
@@ -147,13 +148,17 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "page introuvable", http.StatusInternalServerError)
 		return
 	}
+	nonce, err := randomToken()
+	if err != nil {
+		http.Error(w, "page indisponible", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// The page loads nothing from anywhere: say so, and let the browser enforce it.
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(page)
+		"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'self'; "+
+			"base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	_, _ = w.Write(bytes.Replace(page, []byte("{{NONCE}}"), []byte(nonce), 1))
 }
 
 func (s *server) handleReport(w http.ResponseWriter, r *http.Request) {

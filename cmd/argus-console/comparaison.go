@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -57,6 +58,14 @@ func (a *App) Changements() (*Comparaison, error) {
 func (a *App) ComparerAnalyses(avant, apres string) (*Comparaison, error) {
 	if a.binaire == "" {
 		return nil, fmt.Errorf("le programme argus est introuvable sur cette machine")
+	}
+
+	conservees, err := analysesConservees()
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(conservees, avant) || !slices.Contains(conservees, apres) {
+		return nil, fmt.Errorf("ces analyses ne font pas partie de l'historique")
 	}
 
 	f, err := os.CreateTemp("", "argus-comparaison-*.json")

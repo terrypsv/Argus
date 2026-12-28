@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Les réglages sont conservés à côté des analyses, dans un fichier lisible.
@@ -11,6 +13,9 @@ import (
 // Ils ne vont pas dans le registre, et ce n'est pas un détail d'implantation:
 // un réglage qu'on ne peut ni lire, ni copier, ni sauvegarder avec le reste de
 // ses données finit par être un réglage qu'on refait à chaque installation.
+
+// profilsConnus sont ceux d'Argus. Un autre ferait échouer chaque analyse.
+var profilsConnus = []string{"workstation", "audit", "container"}
 
 // Reglages porte ce que l'utilisateur a choisi et que la console doit retenir.
 type Reglages struct {
@@ -62,13 +67,19 @@ func lireReglages() Reglages {
 		return r
 	}
 	_ = json.Unmarshal(brut, &r)
-	if r.Profil == "" {
+	if !slices.Contains(profilsConnus, r.Profil) {
 		r.Profil = "workstation"
 	}
 	return r
 }
 
 func ecrireReglages(r Reglages) error {
+	if !slices.Contains(profilsConnus, r.Profil) {
+		return fmt.Errorf("type de machine inconnu: %q", r.Profil)
+	}
+	if r.JoursConserves < 0 {
+		return fmt.Errorf("durée de conservation négative")
+	}
 	chemin, err := cheminReglages()
 	if err != nil {
 		return err

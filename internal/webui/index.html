@@ -319,11 +319,9 @@
   </footer>
 </div>
 
-<script>
+<script nonce="{{NONCE}}">
 (function(){
   "use strict";
-  var token = new URLSearchParams(location.search).get("t") || "";
-  var q = function(p){ return p + (p.indexOf("?") < 0 ? "?" : "&") + "t=" + encodeURIComponent(token); };
   var SEV = ["CRITICAL","HIGH","MEDIUM","LOW"];
   var report = null, filter = "open";
 
@@ -333,7 +331,7 @@
     });
   }
 
-  fetch(q("/report.json"))
+  fetch("/report.json")
     .then(function(r){ if(!r.ok){ throw new Error("réponse " + r.status); } return r.json(); })
     .then(function(data){ report = data; render(); })
     .catch(function(err){
@@ -649,14 +647,14 @@
   }
 
   document.getElementById("close").addEventListener("click", function(){
-    fetch(q("/quit")).catch(function(){});
+    fetch("/quit").catch(function(){});
     document.body.innerHTML =
       '<div class="wrap"><div class="empty">Rapport fermé. Vous pouvez ' +
       'fermer cet onglet.</div></div>';
   });
 
   // The heartbeat is what lets the process exit when the tab is closed.
-  setInterval(function(){ fetch(q("/ping")).catch(function(){}); }, 10000);
+  setInterval(function(){ fetch("/ping").catch(function(){}); }, 10000);
 })();
 </script>
 </body>

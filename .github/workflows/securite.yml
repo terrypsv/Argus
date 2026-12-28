@@ -80,6 +80,11 @@ jobs:
             (cd "$module" && go vet -tags desktop,production ./... && go build -tags desktop,production -o /dev/null .)
           done
 
+      # Un rapport hostile traverse chaque ecran de la console. Node est fourni
+      # par l'image, l'essai n'installe rien.
+      - name: affichage de la console
+        run: node --test cmd/argus-console/frontend/essais/affichage.test.mjs
+
       - name: govulncheck
         if: ${{ !cancelled() }}
         run: |

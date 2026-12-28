@@ -78,15 +78,16 @@ dans le script.
 
 ### Rapport dans le navigateur
 
-Le serveur écoute sur la boucle locale, sur un port choisi par le système, exige
-un jeton aléatoire de 256 bits et s'arrête quand la page se ferme. La page ne
-charge rien de l'extérieur.
+Le serveur écoute sur la boucle locale, sur un port choisi par le système, et
+s'arrête quand la page se ferme. L'adresse porte un jeton aléatoire de 256 bits,
+échangé à la première page contre un cookie que les scripts ne lisent pas. La page
+ne charge rien de l'extérieur et n'exécute que son propre script.
 
 | Menace | État |
 |---|---|
-| Autre compte local qui lit le jeton dans la ligne de commande du navigateur | À traiter, #110 |
-| Page web qui vise le serveur local par un nom de domaine à elle | Le jeton bloque la lecture. Contrôle de l'en-tête Host à ajouter, #110 |
-| Navigateur lancé en root | À traiter, #110. D'ici là, analyser en root puis afficher avec `--report` sous son compte |
+| Autre compte local qui lit le jeton dans la ligne de commande du navigateur | Traité par #110, le jeton ne sert qu'une fois, test `acces_test.go`. Un programme plus rapide que le navigateur peut encore le prendre, mais le rapport refuse alors de s'ouvrir, ce qui se voit |
+| Page web qui vise le serveur local par un nom de domaine à elle | Traité par #110, en-tête Host vérifié et cookie `SameSite=Strict` |
+| Navigateur lancé en root | Traité par #110, le navigateur n'est plus ouvert avec ces droits |
 
 ### Console de bureau
 
@@ -95,8 +96,8 @@ dans cette page pourrait accepter un constat ou reprendre la référence.
 
 | Menace | État |
 |---|---|
-| Texte d'un constat ou d'une dérogation exécuté comme du script | À traiter, #110 |
-| Chemin arbitraire passé à une méthode exposée | À traiter, #110 |
+| Texte d'un constat ou d'une dérogation exécuté comme du script | Traité par #110, échappement d'office et politique de sécurité stricte, essais `affichage.test.mjs` |
+| Chemin arbitraire passé à une méthode exposée | Traité par #110, test `arguments_test.go` |
 | Référence annoncée prise alors qu'elle a échoué | Traité par #113 |
 
 ### Installeur et publication

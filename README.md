@@ -505,15 +505,17 @@ sur un serveur, on analyse en SSH et on regarde le rapport sans rien installer.
 Le serveur est volontairement contraint, parce que c'est un outil d'audit qui
 expose un port :
 
-- il écoute uniquement sur `127.0.0.1`, sur un port choisi par le noyau ;
-- chaque requête exige un jeton aléatoire de 32 octets, comparé en temps
-  constant, pour qu'aucun autre processus local ne puisse lire le rapport ;
+- il écoute uniquement sur la boucle locale, sur un port choisi par le noyau, et
+  s'ouvre sous le nom `argus.localhost` ;
+- l'adresse porte un jeton aléatoire de 32 octets qui ne sert qu'une fois. La
+  première page l'échange contre un cookie, et une adresse relevée ensuite par un
+  autre programme n'ouvre plus rien ;
 - il s'éteint tout seul quand l'onglet est fermé ;
 - la page ne charge rien de l'extérieur (`Content-Security-Policy: default-src
   'none'`), tout est embarqué dans le binaire.
 
-Sous Linux et macOS, l'analyse exige root mais lancer un navigateur en root est
-une mauvaise pratique. On analyse avec `sudo`, on écrit le JSON, on l'affiche
+Lancer un navigateur avec les droits d'administration est une mauvaise pratique,
+et `argus serve` ne le fait pas. On analyse avec `sudo`, on écrit le JSON, on l'affiche
 avec son compte :
 
 ```bash

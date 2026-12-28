@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -96,6 +97,13 @@ func (a *App) CheminDeLaPreuve(ligne string) string {
 	return chemin
 }
 
+// cheminLocal n'accepte qu'un chemin complet sur un disque de cette machine. Un
+// chemin réseau suffirait à faire envoyer par Windows les identifiants de
+// l'utilisateur au serveur nommé, rien qu'en vérifiant que le fichier existe.
+func cheminLocal(chemin string) bool {
+	return motifChemin.FindString(chemin) == chemin && chemin != "" && filepath.Clean(chemin) == chemin
+}
+
 // DestinationDuConstat expose au frontal l'écran associé à un constat.
 func (a *App) DestinationDuConstat(id string) *Destination {
 	if d, ok := destinationDe(id); ok {
@@ -115,7 +123,7 @@ func (a *App) OuvrirReglage(id string) error {
 
 // OuvrirEmplacement ouvre l'Explorateur sur un fichier, sélectionné.
 func (a *App) OuvrirEmplacement(chemin string) error {
-	if chemin == "" {
+	if !cheminLocal(chemin) {
 		return fmt.Errorf("aucun emplacement à ouvrir")
 	}
 	if _, err := os.Stat(chemin); err != nil {
