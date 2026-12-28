@@ -132,6 +132,7 @@ func runScan() int {
 		runner.Context().Log = nil
 	}
 	rep := runner.Run()
+	checks.Terminer()
 
 	// Console output.
 	if *brief {
@@ -490,6 +491,7 @@ func runServe() int {
 		VerifyPackages: *verifyPkgs,
 	})
 	rep := runner.Run()
+	checks.Terminer()
 
 	if err := webui.Serve(rep, os.Stdout, !*noOpen); err != nil {
 		fmt.Fprintf(os.Stderr, "cannot start the local report server: %v\n", err)
