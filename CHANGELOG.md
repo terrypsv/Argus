@@ -57,6 +57,15 @@ de version décrit une conséquence.
   changements. Un même identifiant répété dans un rapport est comparé en entier
   (#114).
 
+### Modifié
+
+- Sous Windows, l'analyse est environ trois fois plus rapide, 10 secondes contre
+  35 sur le poste d'essai. Une seule session PowerShell répond à tous les
+  contrôles, et les lectures les plus lentes interrogent Windows sans charger de
+  module. L'ancienne forme reste le repli (#128).
+- Sans droits d'administration, l'état de BitLocker est dit non évalué sans
+  attendre le refus de Windows. Une analyse lancée par le compte système est
+  reconnue comme élevée (#128).
 ## [1.4.1] - 2026-12-28
 
 Version de sécurité. Sous Windows, la mise à jour est conseillée sans attendre.

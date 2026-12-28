@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/terrypsv/Argus/internal/engine"
@@ -45,21 +46,57 @@ func DefaultCriticalPaths() []string {
 	}
 }
 
-var ps = []string{"-NoProfile", "-NonInteractive", "-Command"}
+// psCmd et psTypee posent une question à la session PowerShell de l'analyse.
+// Toute erreur interrompt la lecture et remonte.
+func psCmd(script string) (string, error) { return interroger(15*time.Second, script) }
 
-func psCmd(script string) (string, error) {
-	args := append(append([]string{}, ps...), script)
-	return runCmd(15*time.Second, "powershell", args...)
+func psTypee(delai time.Duration, script string) (string, error) { return interroger(delai, script) }
+
+// psDirecte interroge Windows sans charger de module, ce qui prend de deux à
+// cinq secondes par contrôle. La forme par module reste le repli: une lecture
+// plus rapide ne vaut rien si elle répond moins souvent.
+func psDirecte(delai time.Duration, l lecture) (string, error) {
+	out, err := psTypee(delai, l.directe)
+	if err != nil || out == "" {
+		return psTypee(delai, l.module)
+	}
+	return out, nil
 }
 
-// psTypee lance un script qui rend des valeurs typées. Toute erreur interrompt
-// le script et remonte, et la sortie est en UTF-8, sans quoi le nom d'une tâche
-// ou d'un chemin accentué arriverait abîmé dans le rapport.
-func psTypee(timeout time.Duration, script string) (string, error) {
-	const entete = "$ErrorActionPreference='Stop'; try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}; "
-	args := append(append([]string{}, ps...), entete+script)
-	return runCmd(timeout, "powershell", args...)
-}
+// lecture porte les deux formes d'une même question. Un test vérifie sur une
+// machine réelle qu'elles répondent la même chose.
+type lecture struct{ directe, module string }
+
+// ligneTache rend une action par ligne, "tâche<TAB>programme<TAB>arguments".
+// Seules les actions qui lancent un programme sont lues. Les autres activent un
+// composant COM déjà enregistré et n'ont pas de ligne de commande.
+const ligneTache = ` | ForEach-Object { $t = $_; foreach ($a in $t.Actions) { if ($a.Execute) { (@("$($t.TaskPath)$($t.TaskName)", $a.Execute, $a.Arguments) | ForEach-Object { "$_" -replace '[\x00-\x1f]', ' ' }) -join [char]9 } } }`
+
+var (
+	lectureDefender = lecture{
+		directe: `Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus | ForEach-Object { "$($_.RealTimeProtectionEnabled)|$($_.AntivirusEnabled)|$($_.AntivirusSignatureAge)" }`,
+		module:  `Get-MpComputerStatus | ForEach-Object { "$($_.RealTimeProtectionEnabled)|$($_.AntivirusEnabled)|$($_.AntivirusSignatureAge)" }`,
+	}
+	// ActiveStore rend l'état appliqué, stratégies de groupe comprises. L'objet
+	// COM HNetCfg.FwPolicy2, plus simple, les ignore.
+	lectureParefeu = lecture{
+		directe: `$o = New-Object Microsoft.Management.Infrastructure.Options.CimOperationOptions; $o.SetCustomOption('PolicyStore', 'ActiveStore', $false); (New-CimSession).EnumerateInstances('root/StandardCimv2', 'MSFT_NetFirewallProfile', $o) | ForEach-Object { "$(($_.InstanceID -split '\|')[-1])|$([int]$_.Enabled)" }`,
+		module:  `Get-NetFirewallProfile -PolicyStore ActiveStore | ForEach-Object { "$($_.Name)|$([int]$_.Enabled)" }`,
+	}
+	lectureSMB1 = lecture{
+		directe: `(Invoke-CimMethod -Namespace root/Microsoft/Windows/SMB -ClassName MSFT_SmbServerConfiguration -MethodName GetConfiguration).Output.EnableSMB1Protocol`,
+		module:  `(Get-SmbServerConfiguration).EnableSMB1Protocol`,
+	}
+	// L'état 2 est l'écoute.
+	lecturePorts = lecture{
+		directe: `Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'State=2' | ForEach-Object { "$($_.LocalAddress)|$($_.LocalPort)" }`,
+		module:  `Get-NetTCPConnection -State Listen | ForEach-Object { "$($_.LocalAddress)|$($_.LocalPort)" }`,
+	}
+	lectureTaches = lecture{
+		directe: `Get-CimInstance -Namespace root/Microsoft/Windows/TaskScheduler -ClassName MSFT_ScheduledTask` + ligneTache,
+		module:  `Get-ScheduledTask` + ligneTache,
+	}
+)
 
 func lower(s string) string { return strings.ToLower(s) }
 
@@ -68,9 +105,16 @@ var winSuspicious = []string{`\temp\`, `\appdata\`, `\users\public\`, `\programd
 	"-enc", "-encodedcommand", "frombase64", "iex ", "invoke-expression",
 	"mshta", "rundll32", "regsvr32", "certutil", "bitsadmin", "downloadstring"}
 
-func winPrivilege(ctx *engine.Context) []model.Finding {
+// eleve dit si l'analyse a les droits d'administration, d'après le niveau
+// d'intégrité du processus, élevé ou système. Une tâche lancée par le système
+// porte le second.
+var eleve = sync.OnceValue(func() bool {
 	out, _ := runCmd(10*time.Second, "whoami", "/groups")
-	if strings.Contains(out, "S-1-16-12288") || strings.Contains(lower(out), "high mandatory level") {
+	return containsAny(out, "S-1-16-12288", "S-1-16-16384")
+})
+
+func winPrivilege(ctx *engine.Context) []model.Finding {
+	if eleve() {
 		return []model.Finding{info("PRIV-ADMIN", "system", "Exécution avec privilèges élevés", "Couverture complète des contrôles.")}
 	}
 	return []model.Finding{info("PRIV-USER", "system", "Exécution sans privilèges administrateur",
@@ -101,7 +145,7 @@ func registeredAV() []string {
 func winDefender(ctx *engine.Context) []model.Finding {
 	thirdParty := registeredAV()
 
-	out, err := psCmd(`$s=Get-MpComputerStatus; "$($s.RealTimeProtectionEnabled)|$($s.AntivirusEnabled)|$($s.AntivirusSignatureAge)"`)
+	out, err := psDirecte(15*time.Second, lectureDefender)
 	if err != nil || out == "" {
 		if len(thirdParty) > 0 {
 			return []model.Finding{info("AV-THIRDPARTY", "antivirus",
@@ -144,11 +188,10 @@ func winDefender(ctx *engine.Context) []model.Finding {
 }
 
 func winFirewall(ctx *engine.Context) []model.Finding {
-	// ActiveStore rend l'état appliqué, stratégies de groupe comprises.
-	out, err := psTypee(30*time.Second, `Get-NetFirewallProfile -PolicyStore ActiveStore | ForEach-Object { "$($_.Name)|$([int]$_.Enabled)" }`)
+	out, err := psDirecte(30*time.Second, lectureParefeu)
 	if err != nil {
 		return []model.Finding{errFinding("FW-UNKNOWN", "network", "État du pare-feu illisible",
-			"Get-NetFirewallProfile a échoué : "+err.Error())}
+			"Windows n'a pas répondu : "+err.Error())}
 	}
 	return jugerPareFeu(out)
 }
@@ -168,9 +211,9 @@ func winUAC(ctx *engine.Context) []model.Finding {
 }
 
 func winSMB1(ctx *engine.Context) []model.Finding {
-	out, err := psCmd(`(Get-SmbServerConfiguration).EnableSMB1Protocol`)
+	out, err := psDirecte(15*time.Second, lectureSMB1)
 	if err != nil || out == "" {
-		return []model.Finding{errFinding("SMB1-UNKNOWN", "hardening", "État de SMBv1 illisible", "Get-SmbServerConfiguration n'a rien rendu. Relancer avec des privilèges élevés.")}
+		return []model.Finding{errFinding("SMB1-UNKNOWN", "hardening", "État de SMBv1 illisible", "Windows n'a rien rendu. Relancer avec des privilèges élevés.")}
 	}
 	if lower(strings.TrimSpace(out)) == "true" {
 		return []model.Finding{fail("SMB1-ON", "hardening",
@@ -210,19 +253,24 @@ func winBitLocker(ctx *engine.Context) []model.Finding {
 	if lecteur == "" {
 		lecteur = "C:"
 	}
+	// Sans droits, Windows met cinq secondes à refuser. La réponse est connue.
+	if !eleve() {
+		return []model.Finding{nonEvalue("BL-UNKNOWN", "disk", "État de BitLocker illisible",
+			"Windows réserve cette lecture aux administrateurs. Relancer avec des privilèges élevés pour vérifier le chiffrement du disque.")}
+	}
 	out, err := psTypee(30*time.Second, `Get-CimInstance -Namespace root/CIMV2/Security/MicrosoftVolumeEncryption -ClassName Win32_EncryptableVolume | ForEach-Object { "$($_.DriveLetter)|$($_.ProtectionStatus)|$($_.ConversionStatus)" }`)
 	if err != nil {
 		return []model.Finding{errFinding("BL-UNKNOWN", "disk", "État de BitLocker illisible",
-			"Windows réserve cette lecture aux administrateurs. Relancer avec des privilèges élevés pour vérifier le chiffrement du disque.")}
+			"Windows n'a pas répondu : "+err.Error())}
 	}
 	return jugerBitLocker(out, lecteur)
 }
 
 func winPorts(ctx *engine.Context) []model.Finding {
-	out, err := psTypee(30*time.Second, `Get-NetTCPConnection -State Listen | ForEach-Object { "$($_.LocalAddress)|$($_.LocalPort)" }`)
+	out, err := psDirecte(30*time.Second, lecturePorts)
 	if err != nil {
 		return []model.Finding{errFinding("NET-UNKNOWN", "network", "Ports en écoute illisibles",
-			"Get-NetTCPConnection a échoué : "+err.Error())}
+			"Windows n'a pas répondu : "+err.Error())}
 	}
 	return jugerPorts(out)
 }
@@ -349,12 +397,10 @@ func winStartup(ctx *engine.Context) []model.Finding {
 }
 
 func winTasks(ctx *engine.Context) []model.Finding {
-	// Seules les actions qui lancent un programme sont lues. Les autres activent
-	// un composant COM déjà enregistré et n'ont pas de ligne de commande.
-	out, err := psTypee(60*time.Second, `Get-ScheduledTask | ForEach-Object { $t = $_; foreach ($a in $t.Actions) { if ($a.Execute) { (@("$($t.TaskPath)$($t.TaskName)", $a.Execute, $a.Arguments) | ForEach-Object { "$_" -replace '[\x00-\x1f]', ' ' }) -join [char]9 } } }`)
+	out, err := psDirecte(60*time.Second, lectureTaches)
 	if err != nil {
 		return []model.Finding{errFinding("TASK-UNKNOWN", "persistence", "Tâches planifiées non énumérables",
-			"Get-ScheduledTask a échoué : "+err.Error())}
+			"Windows n'a pas répondu : "+err.Error())}
 	}
 	racine := os.Getenv("SystemRoot")
 	if racine == "" {

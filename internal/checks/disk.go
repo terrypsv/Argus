@@ -138,7 +138,7 @@ func unixVolumes() []volume {
 
 func windowsVolumes() []volume {
 	script := `Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { "$($_.DeviceID)|$($_.Size)|$($_.FreeSpace)" }`
-	out, err := runCmd(15*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	out, err := psCmd(script)
 	if err != nil {
 		return nil
 	}
