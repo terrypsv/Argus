@@ -44,7 +44,11 @@ Annule une acceptation.
 Liste ce qui est porté sciemment.
 .TP
 .B diff \fIavant\fR \fIaprès\fR
-Compare deux rapports JSON. C'est la commande qui transforme un inventaire en
+Compare deux rapports JSON. L'option
+.B \-\-json
+écrit la comparaison dans un fichier, et
+.B \-\-fail\-on\-change
+sort en 4 si un changement mérite attention. C'est la commande qui transforme un inventaire en
 détection : une racine de confiance ou un élément de démarrage apparu depuis
 l'analyse précédente est le signal sur lequel agir.
 .TP
@@ -122,7 +126,7 @@ contrôles n'ont pas pu être évalués.
 Analyse terminée, seuils respectés.
 .TP
 .B 1
-Erreur d'usage.
+Erreur d'usage : commande, option ou argument refusé. Rien n'a été fait.
 .TP
 .B 2
 Note globale sous le seuil fixé par
@@ -132,9 +136,20 @@ Note globale sous le seuil fixé par
 Note d'intégrité sous le seuil fixé par
 .BR \-\-fail\-under\-integrity .
 .TP
+.B 4
+Changement à examiner, avec
+.B argus diff \-\-fail\-on\-change .
+.TP
 .B 5
 Contrôles non évalués au-delà du seuil fixé par
 .BR \-\-max\-unevaluated .
+.TP
+.B 6
+Échec : la commande est juste mais n'a pas pu aboutir, par exemple un rapport
+qui n'a pas pu être écrit.
+.PP
+Si plusieurs cas se présentent, l'ordre est 3, 2, 5 puis 6. Un rapport non écrit
+ne masque donc jamais une alerte, et reste annoncé sur la sortie d'erreur.
 
 .SH ENVIRONNEMENT
 .TP
