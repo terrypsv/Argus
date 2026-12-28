@@ -2,21 +2,10 @@
 
 package engine
 
-import (
-	"os/exec"
-	"strings"
-)
-
-func run(name string, args ...string) string {
-	out, err := exec.Command(name, args...).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
+import "strings"
 
 func kernelString() string {
-	v := run("uname", "-sr")
+	v := interroger("uname", "-sr")
 	if v == "" {
 		return "Darwin (unknown)"
 	}
@@ -24,9 +13,9 @@ func kernelString() string {
 }
 
 func platformString() string {
-	name := run("sw_vers", "-productName")
-	ver := run("sw_vers", "-productVersion")
-	build := run("sw_vers", "-buildVersion")
+	name := interroger("sw_vers", "-productName")
+	ver := interroger("sw_vers", "-productVersion")
+	build := interroger("sw_vers", "-buildVersion")
 	p := strings.TrimSpace(name + " " + ver)
 	if build != "" {
 		p += " (" + build + ")"

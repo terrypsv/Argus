@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/terrypsv/Argus/internal/engine"
 	"github.com/terrypsv/Argus/internal/model"
+	"github.com/terrypsv/Argus/internal/outil"
 )
 
 // runCmd executes a command with a hard timeout and returns trimmed stdout.
@@ -26,14 +26,22 @@ import (
 func runCmdCombined(timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd, err := outil.Commande(ctx, name, args...)
+	if err != nil {
+		return "", err
+	}
+	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 
 func runCmd(timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	cmd, err := outil.Commande(ctx, name, args...)
+	if err != nil {
+		return "", err
+	}
+	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -48,18 +56,21 @@ func runCmdSeparate(timeout time.Duration, name string, args ...string) (string,
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd, err := outil.Commande(ctx, name, args...)
+	if err != nil {
+		return "", "", err
+	}
 	var sortie, erreurs bytes.Buffer
 	cmd.Stdout = &sortie
 	cmd.Stderr = &erreurs
-	err := cmd.Run()
+	err = cmd.Run()
 
 	return strings.TrimSpace(sortie.String()), strings.TrimSpace(erreurs.String()), err
 }
 
-// cmdAvailable reports whether a binary can be found in PATH.
+// cmdAvailable reports whether the system ships this tool. PATH is not consulted.
 func cmdAvailable(name string) bool {
-	_, err := exec.LookPath(name)
+	_, err := outil.Chemin(name)
 	return err == nil
 }
 
