@@ -55,11 +55,11 @@ func TestParseProcNetKeepsOnlyListeningTCP(t *testing.T) {
 	if len(ls) != 2 {
 		t.Fatalf("got %d socket(s), want 2", len(ls))
 	}
-	if ls[0].port != 22 || !ls[0].allIf {
-		t.Errorf("first = port %d allIf %v, want 22 and true", ls[0].port, ls[0].allIf)
+	if ls[0].port != 22 || ls[0].portee != porteeToutes {
+		t.Errorf("first = port %d (%s), want 22 on every interface", ls[0].port, ls[0].portee)
 	}
-	if ls[1].port != 631 || ls[1].allIf {
-		t.Errorf("second = port %d allIf %v, want 631 and false", ls[1].port, ls[1].allIf)
+	if ls[1].port != 631 || ls[1].portee != porteeLocale {
+		t.Errorf("second = port %d (%s), want 631 on loopback", ls[1].port, ls[1].portee)
 	}
 }
 
@@ -78,16 +78,5 @@ func TestParseProcNetUDPDropsEphemeralPorts(t *testing.T) {
 	}
 	if ls[0].port != 161 {
 		t.Errorf("port = %d, want 161", ls[0].port)
-	}
-}
-
-func TestFamily(t *testing.T) {
-	cases := map[string]string{
-		"tcp": "tcp", "tcp6": "tcp", "udp": "udp", "udp6": "udp",
-	}
-	for in, want := range cases {
-		if got := family(in); got != want {
-			t.Errorf("family(%q) = %q, want %q", in, got, want)
-		}
 	}
 }

@@ -11,6 +11,8 @@ de version décrit une conséquence.
 
 ## [Non publié]
 
+## [1.4.0] - 2026-12-28
+
 ### Sécurité
 
 - La console de bureau et l'installeur Windows passent à Wails 2.17.1. Leurs
@@ -36,6 +38,11 @@ de version décrit une conséquence.
   et le verdict ne parle que de ce qui a pu être vérifié (#106).
 - `--max-unevaluated <n>` fait sortir l'analyse en 5 quand trop de contrôles n'ont
   pas pu être évalués. `--brief` gagne la clé `unevaluated` (#106).
+- Les bases de données et les services d'administration ouverts au réseau sont
+  signalés sur les trois systèmes, PostgreSQL, MySQL, SQL Server, MongoDB, Redis,
+  Elasticsearch, Memcached, Docker, SMB, RDP et VNC. La liste dépendait du
+  système, et Windows n'en voyait aucune base. Une machine concernée perd des
+  points qu'elle ne perdait pas (#146).
 
 ### Corrigé
 
@@ -70,6 +77,10 @@ de version décrit une conséquence.
 - Les ports en écoute sous Windows couvrent aussi IPv6, et un port ouvert sur une
   seule adresse du réseau n'est plus dit local. La première comparaison avec un
   rapport plus ancien montrera ces lignes comme apparues (#104, #119).
+- Un service à risque ouvert sur une seule adresse du réseau est signalé comme
+  celui qui écoute partout. Sous Linux, cette adresse passait pour la boucle
+  locale, et la première comparaison avec un rapport plus ancien montrera ces
+  lignes comme apparues (#146).
 - Le rapport dans le navigateur rangeait tous les ports sous « Boucle locale
   seulement », y compris ceux que le réseau peut joindre (#140).
 

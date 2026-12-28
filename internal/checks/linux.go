@@ -540,12 +540,6 @@ func systemdCheck(ctx *engine.Context) []model.Finding {
 
 // --- network ------------------------------------------------------------------
 
-type listener struct {
-	port  int
-	allIf bool
-	proto string
-}
-
 // tcpListenState is the hex state of a socket in LISTEN in /proc/net/tcp.
 const tcpListenState = "0A"
 
@@ -561,7 +555,7 @@ const linuxEphemeralFloor = 32768
 // The boolean distinguishes "the table was readable and held no sockets" from
 // "the table could not be read". Reporting zero open ports because the check
 // failed is worse than reporting nothing: it is a false all-clear.
-func parseProcNet(path, proto, listenState string) ([]listener, bool) {
+func parseProcNet(path, proto, listenState string) ([]socketEcoute, bool) {
 	if !fileExists(path) {
 		return nil, false
 	}
@@ -571,7 +565,7 @@ func parseProcNet(path, proto, listenState string) ([]listener, bool) {
 	}
 	udp := strings.HasPrefix(proto, "udp")
 
-	var out []listener
+	var out []socketEcoute
 	for i, l := range lines {
 		if i == 0 {
 			continue // header
@@ -596,18 +590,9 @@ func parseProcNet(path, proto, listenState string) ([]listener, bool) {
 		if udp && port >= linuxEphemeralFloor {
 			continue // a client's source port, not a listening service
 		}
-		all := strings.Trim(addrHex, "0") == "" // 0.0.0.0 or ::
-		out = append(out, listener{port: int(port), allIf: all, proto: proto})
+		out = append(out, socketEcoute{proto, int(port), porteeHexa(addrHex)})
 	}
 	return out, true
-}
-
-// family collapses tcp/tcp6 and udp/udp6 for risk lookups.
-func family(proto string) string {
-	if strings.HasPrefix(proto, "udp") {
-		return "udp"
-	}
-	return "tcp"
 }
 
 func portsCheck(ctx *engine.Context) []model.Finding {
@@ -622,54 +607,13 @@ func portsCheck(ctx *engine.Context) []model.Finding {
 			"Ni /proc/net/tcp ni /proc/net/tcp6 n'ont pu être lus. Annoncer zéro port ouvert serait une fausse assurance, donc rien n'est affirmé. Relancer avec des privilèges suffisants.")}
 	}
 
-	var ls []listener
+	var ls []socketEcoute
 	ls = append(ls, tcp4...)
 	ls = append(ls, tcp6...)
 	ls = append(ls, udp4...)
 	ls = append(ls, udp6...)
 
-	risky := map[string]struct {
-		sev   model.Severity
-		label string
-	}{
-		"tcp/23":    {model.SevHigh, "telnet, en clair"},
-		"tcp/21":    {model.SevMedium, "ftp, en clair"},
-		"tcp/513":   {model.SevMedium, "rlogin"},
-		"tcp/514":   {model.SevMedium, "rsh"},
-		"tcp/6379":  {model.SevHigh, "redis, souvent sans authentification"},
-		"tcp/27017": {model.SevHigh, "mongodb"},
-		"tcp/9200":  {model.SevMedium, "elasticsearch"},
-		"tcp/3306":  {model.SevMedium, "mysql exposé"},
-		"tcp/5432":  {model.SevMedium, "postgres exposé"},
-		"udp/69":    {model.SevHigh, "tftp, sans authentification"},
-		"udp/161":   {model.SevMedium, "snmp, souvent avec les communautés par défaut"},
-		"udp/623":   {model.SevHigh, "ipmi, rarement mis à jour"},
-		"udp/137":   {model.SevMedium, "service de noms netbios"},
-		"udp/138":   {model.SevMedium, "service de datagrammes netbios"},
-		"udp/111":   {model.SevMedium, "rpcbind"},
-	}
-
-	var out []model.Finding
-	seen := map[string]bool{}
-	var inventory []string
-	for _, l := range ls {
-		scope := "boucle locale ou autre"
-		if l.allIf {
-			scope = "toutes interfaces"
-		}
-		inventory = append(inventory, fmt.Sprintf("%s/%d (%s)", l.proto, l.port, scope))
-
-		key := fmt.Sprintf("%s/%d", family(l.proto), l.port)
-		if r, ok := risky[key]; ok && l.allIf && !seen[key] {
-			seen[key] = true
-			out = append(out, fail(
-				"NET-PORT-"+strings.ToUpper(family(l.proto))+"-"+strconv.Itoa(l.port), "network",
-				fmt.Sprintf("Service à risque sur le port %s %d, exposé sur toutes les interfaces", family(l.proto), l.port),
-				r.sev, r.label, "Restreindre l'écoute à la boucle locale, ajouter une authentification, ou filtrer le port."))
-		}
-	}
-	sort.Strings(inventory)
-	inventory = uniqueStrings(inventory)
+	out, inventory := jugerSockets(ls)
 	out = append(out, info("NET-LISTEN", "network",
 		fmt.Sprintf("%d socket(s) en écoute, TCP et UDP", len(inventory)),
 		"Chaque port ouvert est une surface d'attaque. Vérifier que chacun est attendu.", capEvidence(inventory)...))

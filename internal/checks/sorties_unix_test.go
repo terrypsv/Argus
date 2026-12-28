@@ -22,8 +22,8 @@ tcp4       0      0  192.0.2.7.49210        198.51.100.4.443       ESTABLISHED`
 
 func TestLireNetstatMac(t *testing.T) {
 	got, ok := lireNetstatMac(netstatMac)
-	attendu := []socketTCP{{55775, "locale"}, {22, "toutes interfaces"}, {631, "locale"},
-		{8021, "locale"}, {5000, "une interface"}}
+	attendu := []socketEcoute{{"tcp", 55775, porteeLocale}, {"tcp", 22, porteeToutes}, {"tcp", 631, porteeLocale},
+		{"tcp", 8021, porteeLocale}, {"tcp", 5000, porteeUne}}
 	if !ok || !slices.Equal(got, attendu) {
 		t.Errorf("lu %v (%+v), attendu %+v", ok, got, attendu)
 	}

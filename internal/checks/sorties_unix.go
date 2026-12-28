@@ -9,21 +9,15 @@ import (
 	"strings"
 )
 
-// Lecture des sorties de netstat et de df. Ce fichier ne porte pas de contrainte
+// Lecture des sorties de netstat, de launchctl et de df. Ce fichier ne porte pas de contrainte
 // de compilation: la vérification continue teste ainsi sous Linux ce qui ne
 // s'exécute que sous macOS.
-
-// socketTCP est un socket TCP en écoute.
-type socketTCP struct {
-	port   int
-	portee string // les libellés que les rapports savent classer
-}
 
 // lireNetstatMac lit "netstat -anW -p tcp" sous macOS, où l'adresse et le port
 // sont séparés par un point. Le booléen est faux quand la table n'est pas
 // reconnue: ne rien y trouver ne prouverait alors rien.
-func lireNetstatMac(sortie string) ([]socketTCP, bool) {
-	var res []socketTCP
+func lireNetstatMac(sortie string) ([]socketEcoute, bool) {
+	var res []socketEcoute
 	reconnue := false
 	for _, l := range strings.Split(sortie, "\n") {
 		f := strings.Fields(l)
@@ -42,30 +36,50 @@ func lireNetstatMac(sortie string) ([]socketTCP, bool) {
 		if err != nil || port < 1 || port > 65535 {
 			return nil, false
 		}
-		res = append(res, socketTCP{port, porteeMac(f[3][:i])})
+		res = append(res, socketEcoute{"tcp", port, porteeMac(f[3][:i])})
 	}
 	return res, reconnue
 }
 
 func porteeMac(adresse string) string {
-	if adresse == "*" {
-		return "toutes interfaces"
-	}
-	if adresse == "localhost" {
-		return "locale"
+	switch adresse {
+	case "*":
+		return porteeToutes
+	case "localhost":
+		return porteeLocale
 	}
 	ip, err := netip.ParseAddr(adresse)
-	switch {
-	case err != nil:
-		// Une adresse illisible est supposée joignable: se tromper dans l'autre
-		// sens cacherait un port ouvert.
-		return "une interface"
-	case ip.IsUnspecified():
-		return "toutes interfaces"
-	case ip.Unmap().IsLoopback() || ip.Zone() == "lo0":
-		return "locale"
+	if err != nil {
+		// Comme pour porteeHexa, le doute ne doit pas cacher un port ouvert.
+		return porteeUne
 	}
-	return "une interface"
+	if ip.Zone() == "lo0" {
+		return porteeLocale
+	}
+	return porteeDe(ip)
+}
+
+// launchdEnabled reads a service's state out of "launchctl print-disabled".
+//
+// The output is a disabled-list, and its spelling changed: older macOS printed
+// "=> false" for a service that is not disabled, current macOS prints
+// "=> enabled". Reading only one of the two silently reports every service as
+// off, which is how Screen Sharing went unnoticed while it was listening on
+// port 5900.
+func launchdEnabled(out, label string) (enabled bool, known bool) {
+	for _, l := range strings.Split(out, "\n") {
+		if !strings.Contains(l, label) {
+			continue
+		}
+		low := strings.ToLower(l)
+		switch {
+		case strings.Contains(low, "=> enabled"), strings.Contains(low, "=> false"):
+			return true, true
+		case strings.Contains(low, "=> disabled"), strings.Contains(low, "=> true"):
+			return false, true
+		}
+	}
+	return false, false
 }
 
 // ligneDF découpe une ligne de "df -kP" à partir de ses colonnes de nombres. Le
