@@ -312,10 +312,10 @@ func runExceptions() int {
 		} else if e.Expires != "" {
 			state = "expires " + e.Expires
 		}
-		fmt.Printf("  %-16s %s\n", e.ID, state)
-		fmt.Printf("    reason : %s\n", e.Reason)
+		fmt.Printf("  %-16s %s\n", model.Visible(e.ID), model.Visible(state))
+		fmt.Printf("    reason : %s\n", model.Visible(e.Reason))
 		if e.AcceptedBy != "" {
-			fmt.Printf("    by     : %s on %s\n", e.AcceptedBy, e.AcceptedAt)
+			fmt.Printf("    by     : %s on %s\n", model.Visible(e.AcceptedBy), model.Visible(e.AcceptedAt))
 		}
 		fmt.Println()
 	}
