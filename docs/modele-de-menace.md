@@ -1,6 +1,6 @@
 # Modèle de menace d'Argus
 
-Version du 28 décembre 2026, écrite sur le code de la 1.4.0. Auteur, Terry PASSAVE.
+Version du 28 décembre 2026, écrite sur le code de la 1.4.1. Auteur, Terry PASSAVE.
 
 Argus lit l'état d'une machine peut-être déjà compromise, souvent avec les droits
 d'administration. Ce document dit ce qu'il faut protéger, contre qui, et ce
@@ -50,25 +50,27 @@ pour une analyse lancée à la main, car personne ne valide.
 |---|---|
 | Réglages ou dérogations modifiés entre deux analyses | À traiter, #109 |
 | Exécutable remplaçable, si l'installation est faite hors de Program Files | L'installeur le signale, le choix reste à l'administrateur |
-| Analyse en échec prise pour une analyse propre | Traité par #113, chaque échec a son code de sortie |
+| Analyse en échec prise pour une analyse propre | Traité par #113, test `codes_test.go` |
 
 ### Sous-processus
 
-Argus lance des outils du système et croit leur réponse. Aucun texte de la machine
-ne passe par un interpréteur de commandes pendant une analyse.
+Argus lance des outils du système et croit leur réponse. Sous Windows, une partie
+passe par PowerShell. Un texte lu sur la machine n'y entre qu'encodé, jamais écrit
+dans le script.
 
 | Menace | État |
 |---|---|
+| Chemin choisi par un attaquant et exécuté comme du script | Traité en 1.4.1, tests `ps_liste_test.go` et `signature_windows_test.go` |
 | Outil homonyme placé plus tôt dans le PATH, ou bibliothèque préchargée | À traiter, #111 |
 | Réponse traduite, tronquée ou refusée, lue comme une réussite | Traité pour l'essentiel, états non évalués et tests `etats_test.go`, reste #104 |
-| Outil bloqué | Délai maximal sur chaque commande d'analyse |
+| Outil bloqué | Délai maximal sur chaque contrôle. La lecture du nom et de la version du système n'en a pas encore, #111 |
 | Outil lui-même remplacé par un attaquant administrateur | Limite assumée |
 
 ### Fichiers et noms lus sur la machine
 
 | Menace | État |
 |---|---|
-| Nom de fichier qui agit sur le terminal ou le Markdown et masque un constat | Traité par #153 |
+| Nom de fichier qui agit sur le terminal ou le Markdown et masque un constat | Traité par #153, tests `texte_test.go` et `markdown_hostile_test.go` |
 | Contenu qui fait échouer un analyseur | Une panique devient un contrôle en erreur, pas un arrêt. Fuzzing à étendre, #116 |
 | Dossier énorme placé pour épuiser le parcours | Limite de fichiers, dossiers partagés parcourus en premier, parcours partiel déclaré |
 | Élément malveillant caché derrière un interpréteur signé | En partie traité, #105 |
