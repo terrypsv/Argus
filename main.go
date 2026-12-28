@@ -9,11 +9,15 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +27,10 @@ import (
 	"github.com/terrypsv/Argus/internal/report"
 	"github.com/terrypsv/Argus/internal/webui"
 )
+
+// controles rend les contrôles à mener. Les tests des codes de sortie les
+// remplacent, pour ne pas analyser la machine qui les exécute.
+var controles = checks.All
 
 func main() {
 	// Avant toute sortie: sans cela, une console Windows en page de code
@@ -44,7 +52,9 @@ func main() {
 
 func run() int {
 	cmd := "scan"
-	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+	if len(os.Args) > 1 && slices.Contains([]string{"-h", "-help", "--help", "-version", "--version"}, os.Args[1]) {
+		cmd = strings.TrimLeft(os.Args[1], "-")
+	} else if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
 		cmd = os.Args[1]
 		os.Args = append(os.Args[:1], os.Args[2:]...) // drop the subcommand for flag parsing
 	}
@@ -67,19 +77,19 @@ func run() int {
 	case "version":
 		fmt.Printf("Argus %s (%s/%s)\n", engine.Version, osName(), archName())
 		fmt.Printf("Éditeur : %s\n%s\n", engine.Author, engine.Repository)
-		return 0
-	case "help", "-h", "--help":
+		return codeOK
+	case "help", "h":
 		usage()
-		return 0
+		return codeOK
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)
+		fmt.Fprintf(os.Stderr, "commande inconnue %q\n\n", cmd)
 		usage()
-		return 2
+		return codeUsage
 	}
 }
 
 func runScan() int {
-	fs := flag.NewFlagSet("scan", flag.ExitOnError)
+	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	jsonPath := fs.String("json", "", "write a JSON report to this path")
 	mdPath := fs.String("md", "", "write a Markdown report to this path")
 	outDir := fs.String("out", "", "write both argus-report.json and argus-report.md into this directory")
@@ -95,11 +105,16 @@ func runScan() int {
 	failUnder := fs.Int("fail-under", -1, "exit with code 2 if the overall score is below this value (for CI)")
 	failIntegrity := fs.Int("fail-under-integrity", -1, "exit with code 3 if the integrity score is below this value")
 	maxBlind := fs.Int("max-unevaluated", -1, "exit with code 5 if more than this many controls could not be evaluated")
-	_ = fs.Parse(os.Args[1:])
+	if code, suite := lireOptions(fs, os.Args[1:]); !suite {
+		return code
+	}
+	if refuserSurplus(fs.Args()) {
+		return codeUsage
+	}
 
 	if _, err := engine.LookupProfile(*profile); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		return 2
+		return codeUsage
 	}
 	cfg := engine.Config{
 		BaselinePath:   *baseline,
@@ -112,7 +127,7 @@ func runScan() int {
 		cfg.ScanRoots = splitCSV(*roots)
 	}
 
-	runner := engine.New(checks.All(), cfg)
+	runner := engine.New(controles(), cfg)
 	if *quiet {
 		runner.Context().Log = nil
 	}
@@ -126,38 +141,45 @@ func runScan() int {
 	}
 
 	// Optional file outputs.
+	ecrits := true
 	if *outDir != "" {
+		// Un dossier impossible à créer se dit à l'écriture du premier rapport.
 		_ = os.MkdirAll(*outDir, 0o755)
-		writeJSON(filepath.Join(*outDir, "argus-report.json"), rep)
-		writeMD(filepath.Join(*outDir, "argus-report.md"), rep)
+		ecrits = writeJSON(filepath.Join(*outDir, "argus-report.json"), rep) && ecrits
+		ecrits = writeMD(filepath.Join(*outDir, "argus-report.md"), rep) && ecrits
 	}
 	if *jsonPath != "" {
-		writeJSON(*jsonPath, rep)
+		ecrits = writeJSON(*jsonPath, rep) && ecrits
 	}
 	if *mdPath != "" {
-		writeMD(*mdPath, rep)
+		ecrits = writeMD(*mdPath, rep) && ecrits
 	}
 
+	// Un seuil franchi l'emporte sur un rapport non écrit. L'inverse laisserait
+	// un disque plein masquer une alerte d'intégrité.
 	if *failIntegrity >= 0 && rep.Integrity.Score < *failIntegrity {
 		fmt.Fprintf(os.Stderr, "\nintegrity score %d is below threshold %d\n", rep.Integrity.Score, *failIntegrity)
-		return 3
+		return codeIntegrite
 	}
 	if *failUnder >= 0 && rep.Score < *failUnder {
 		fmt.Fprintf(os.Stderr, "\nscore %d is below threshold %d\n", rep.Score, *failUnder)
-		return 2
+		return codeNote
 	}
 	if n := rep.Counts["unevaluated"]; *maxBlind >= 0 && n > *maxBlind {
 		fmt.Fprintf(os.Stderr, "\n%d contrôle(s) non évalué(s), au-delà du seuil de %d\n", n, *maxBlind)
-		return 5
+		return codeNonEvalues
 	}
-	return 0
+	if !ecrits {
+		return codeEchec
+	}
+	return codeOK
 }
 
 // runAccept records a reviewed finding as a known exception. It refuses to run
 // without a reason: an acceptance nobody can justify later is worse than the
 // finding it hides.
 func runAccept() int {
-	fs := flag.NewFlagSet("accept", flag.ExitOnError)
+	fs := flag.NewFlagSet("accept", flag.ContinueOnError)
 	exceptions := fs.String("exceptions", "argus-exceptions.json", "exception file to write to")
 	reason := fs.String("reason", "", "why this finding is accepted (required)")
 	by := fs.String("by", "", "who accepted it")
@@ -173,19 +195,25 @@ func runAccept() int {
 		id = args[0]
 		args = args[1:]
 	}
-	_ = fs.Parse(args)
-	if id == "" && fs.NArg() > 0 {
-		id = fs.Arg(0)
+	if code, suite := lireOptions(fs, args); !suite {
+		return code
+	}
+	surplus := fs.Args()
+	if id == "" && len(surplus) > 0 {
+		id, surplus = surplus[0], surplus[1:]
+	}
+	if refuserSurplus(surplus) {
+		return codeUsage
 	}
 
 	if strings.TrimSpace(id) == "" {
 		fmt.Fprintln(os.Stderr, "usage: argus accept <FINDING-ID> --reason \"...\" [--by name] [--days 90]")
-		return 2
+		return codeUsage
 	}
 	id = strings.ToUpper(strings.TrimSpace(id))
 	if strings.TrimSpace(*reason) == "" {
 		fmt.Fprintln(os.Stderr, "--reason is required: an undocumented exception is just a hidden risk")
-		return 2
+		return codeUsage
 	}
 
 	e := engine.Exception{
@@ -199,7 +227,7 @@ func runAccept() int {
 	}
 	if err := engine.AddException(*exceptions, e); err != nil {
 		fmt.Fprintf(os.Stderr, "cannot write %s: %v\n", *exceptions, err)
-		return 1
+		return codeEchec
 	}
 	if e.Expires != "" {
 		fmt.Printf("%s accepted until %s, recorded in %s.\n", id, e.Expires, *exceptions)
@@ -207,14 +235,19 @@ func runAccept() int {
 		fmt.Printf("%s accepted (no expiry), recorded in %s.\n", id, *exceptions)
 	}
 	fmt.Println("It will still appear in reports, flagged as accepted, but will no longer affect the score.")
-	return 0
+	return codeOK
 }
 
 func runBaseline() int {
-	fs := flag.NewFlagSet("baseline", flag.ExitOnError)
+	fs := flag.NewFlagSet("baseline", flag.ContinueOnError)
 	baseline := fs.String("baseline", "argus-baseline.json", "where to write the baseline")
 	add := fs.String("add", "", "comma-separated extra files to include")
-	_ = fs.Parse(os.Args[1:])
+	if code, suite := lireOptions(fs, os.Args[1:]); !suite {
+		return code
+	}
+	if refuserSurplus(fs.Args()) {
+		return codeUsage
+	}
 
 	paths := checks.DefaultCriticalPaths()
 	if *add != "" {
@@ -223,41 +256,46 @@ func runBaseline() int {
 	n, err := checks.WriteBaseline(*baseline, paths)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "baseline failed: %v\n", err)
-		return 1
+		return codeEchec
 	}
 	fmt.Printf("Référence écrite dans %s (%d fichiers empreintés).\n", *baseline, n)
 	fmt.Println("Reprenez-la après toute mise à jour légitime du système.")
-	return 0
+	return codeOK
 }
 
-func writeJSON(path string, rep model.Report) {
-	f, err := os.Create(path)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "cannot write %s: %v\n", path, err)
-		return
-	}
-	defer f.Close()
-	if err := report.JSON(f, rep); err != nil {
-		fmt.Fprintf(os.Stderr, "json encode failed: %v\n", err)
-		return
-	}
-	fmt.Fprintf(os.Stderr, "Rapport JSON écrit dans %s\n", path)
+func writeJSON(path string, rep model.Report) bool {
+	return ecrireRapport("JSON", path, func(w io.Writer) error { return report.JSON(w, rep) })
 }
 
-func writeMD(path string, rep model.Report) {
+func writeMD(path string, rep model.Report) bool {
+	return ecrireRapport("Markdown", path, func(w io.Writer) error {
+		report.Markdown(w, rep)
+		return nil
+	})
+}
+
+// ecrireRapport écrit un rapport et dit s'il l'est en entier.
+//
+// Le tampon retient la première erreur d'écriture et la rend à la fin, ce qui
+// couvre aussi le Markdown, dont l'écriture ligne à ligne ne vérifie rien. Un
+// disque plein peut enfin ne se dire qu'à la fermeture.
+func ecrireRapport(format, path string, ecrire func(io.Writer) error) bool {
 	f, err := os.Create(path)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "cannot write %s: %v\n", path, err)
-		return
+	if err == nil {
+		tampon := bufio.NewWriter(f)
+		err = errors.Join(ecrire(tampon), tampon.Flush(), f.Close())
 	}
-	defer f.Close()
-	report.Markdown(f, rep)
-	fmt.Fprintf(os.Stderr, "Rapport Markdown écrit dans %s\n", path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rapport %s non écrit dans %s: %v\n", format, path, err)
+		return false
+	}
+	fmt.Fprintf(os.Stderr, "Rapport %s écrit dans %s\n", format, path)
+	return true
 }
 
 // runUnaccept revokes a previously accepted finding.
 func runUnaccept() int {
-	fs := flag.NewFlagSet("unaccept", flag.ExitOnError)
+	fs := flag.NewFlagSet("unaccept", flag.ContinueOnError)
 	exceptions := fs.String("exceptions", "argus-exceptions.json", "exception file to edit")
 
 	args := os.Args[1:]
@@ -266,42 +304,53 @@ func runUnaccept() int {
 		id = args[0]
 		args = args[1:]
 	}
-	_ = fs.Parse(args)
-	if id == "" && fs.NArg() > 0 {
-		id = fs.Arg(0)
+	if code, suite := lireOptions(fs, args); !suite {
+		return code
+	}
+	surplus := fs.Args()
+	if id == "" && len(surplus) > 0 {
+		id, surplus = surplus[0], surplus[1:]
+	}
+	if refuserSurplus(surplus) {
+		return codeUsage
 	}
 	if strings.TrimSpace(id) == "" {
 		fmt.Fprintln(os.Stderr, "usage: argus unaccept <FINDING-ID>")
-		return 2
+		return codeUsage
 	}
 
 	removed, err := engine.RemoveException(*exceptions, id)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cannot update %s: %v\n", *exceptions, err)
-		return 1
+		return codeEchec
 	}
 	if !removed {
 		fmt.Printf("No exception recorded for %s.\n", strings.ToUpper(id))
-		return 1
+		return codeUsage
 	}
 	fmt.Printf("%s is no longer accepted; it will count against the score again.\n", strings.ToUpper(id))
-	return 0
+	return codeOK
 }
 
 // runExceptions lists what is currently being carried, expired entries included.
 func runExceptions() int {
-	fs := flag.NewFlagSet("exceptions", flag.ExitOnError)
+	fs := flag.NewFlagSet("exceptions", flag.ContinueOnError)
 	path := fs.String("exceptions", "argus-exceptions.json", "exception file to read")
-	_ = fs.Parse(os.Args[1:])
+	if code, suite := lireOptions(fs, os.Args[1:]); !suite {
+		return code
+	}
+	if refuserSurplus(fs.Args()) {
+		return codeUsage
+	}
 
 	ef, err := engine.LoadExceptions(*path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cannot read %s: %v\n", *path, err)
-		return 1
+		return codeEchec
 	}
 	if len(ef.Exceptions) == 0 {
 		fmt.Printf("No exceptions recorded in %s.\n", *path)
-		return 0
+		return codeOK
 	}
 	now := time.Now()
 	fmt.Printf("Exceptions recorded in %s:\n\n", *path)
@@ -312,22 +361,22 @@ func runExceptions() int {
 		} else if e.Expires != "" {
 			state = "expires " + e.Expires
 		}
-		fmt.Printf("  %-16s %s\n", e.ID, state)
-		fmt.Printf("    reason : %s\n", e.Reason)
+		fmt.Printf("  %-16s %s\n", model.Visible(e.ID), model.Visible(state))
+		fmt.Printf("    reason : %s\n", model.Visible(e.Reason))
 		if e.AcceptedBy != "" {
-			fmt.Printf("    by     : %s on %s\n", e.AcceptedBy, e.AcceptedAt)
+			fmt.Printf("    by     : %s on %s\n", model.Visible(e.AcceptedBy), model.Visible(e.AcceptedAt))
 		}
 		fmt.Println()
 	}
 	fmt.Println("Revoke one with: argus unaccept <FINDING-ID>")
-	return 0
+	return codeOK
 }
 
 // runDiff compares two JSON reports. In host security the meaningful signal is
 // rarely the absolute state - it is the change: a port that opened, an autostart
 // entry that appeared, a hash that moved.
 func runDiff() int {
-	fs := flag.NewFlagSet("diff", flag.ExitOnError)
+	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	noColor := fs.Bool("no-color", false, "disable coloured output")
 	failOnChange := fs.Bool("fail-on-change", false, "sort en 4 si un changement mérite attention")
 	sortieJSON := fs.String("json", "", "écrire la comparaison au format JSON dans ce fichier")
@@ -338,26 +387,30 @@ func runDiff() int {
 		paths = append(paths, args[0])
 		args = args[1:]
 	}
-	_ = fs.Parse(args)
-	for _, a := range fs.Args() {
-		if len(paths) < 2 {
-			paths = append(paths, a)
-		}
+	if code, suite := lireOptions(fs, args); !suite {
+		return code
+	}
+	surplus := fs.Args()
+	for len(paths) < 2 && len(surplus) > 0 {
+		paths, surplus = append(paths, surplus[0]), surplus[1:]
+	}
+	if refuserSurplus(surplus) {
+		return codeUsage
 	}
 	if len(paths) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: argus diff <ancien.json> <nouveau.json> [--json <fichier>] [--fail-on-change]")
-		return 2
+		return codeUsage
 	}
 
 	oldRep, err := report.LoadReport(paths[0])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lecture impossible de %s: %v\n", paths[0], err)
-		return 1
+		return codeEchec
 	}
 	newRep, err := report.LoadReport(paths[1])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lecture impossible de %s: %v\n", paths[1], err)
-		return 1
+		return codeEchec
 	}
 	if oldRep.Host.Hostname != newRep.Host.Hostname {
 		fmt.Fprintf(os.Stderr, "attention: les deux rapports viennent de machines différentes (%s et %s)\n",
@@ -369,7 +422,7 @@ func runDiff() int {
 		f, err := os.Create(*sortieJSON)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "écriture impossible de %s: %v\n", *sortieJSON, err)
-			return 1
+			return codeEchec
 		}
 		err = report.JSONDiff(f, d)
 		// Un disque plein peut ne se dire qu'à la fermeture.
@@ -378,7 +431,7 @@ func runDiff() int {
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "écriture impossible de %s: %v\n", *sortieJSON, err)
-			return 1
+			return codeEchec
 		}
 		fmt.Fprintf(os.Stderr, "comparaison écrite dans %s\n", *sortieJSON)
 	} else {
@@ -386,15 +439,15 @@ func runDiff() int {
 	}
 
 	if *failOnChange && d.Alarming > 0 {
-		return 4
+		return codeChangement
 	}
-	return 0
+	return codeOK
 }
 
 // runServe scans, then hands the result to the local browser. The listener is
 // loopback-only and token-protected: see internal/webui for why.
 func runServe() int {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	baseline := fs.String("baseline", "argus-baseline.json", "file-integrity baseline path")
 	exceptions := fs.String("exceptions", "argus-exceptions.json", "file of knowingly accepted findings")
 	quick := fs.Bool("quick", false, "skip slow filesystem walks")
@@ -402,7 +455,17 @@ func runServe() int {
 	verifyPkgs := fs.Bool("verify-packages", false, "check installed files against the distro digests (Linux)")
 	noOpen := fs.Bool("no-open", false, "print the address instead of opening a browser")
 	reportPath := fs.String("report", "", "serve an existing JSON report instead of running a new scan")
-	_ = fs.Parse(os.Args[1:])
+	if code, suite := lireOptions(fs, os.Args[1:]); !suite {
+		return code
+	}
+	if refuserSurplus(fs.Args()) {
+		return codeUsage
+	}
+
+	if _, err := engine.LookupProfile(*profile); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return codeUsage
+	}
 
 	// Serving a saved report matters on Unix: the scan needs root, but running
 	// a browser as root does not. Scan with sudo, write the JSON, then serve it
@@ -411,16 +474,16 @@ func runServe() int {
 		rep, err := report.LoadReport(*reportPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "cannot read %s: %v\n", *reportPath, err)
-			return 1
+			return codeEchec
 		}
 		if err := webui.Serve(rep, os.Stdout, !*noOpen); err != nil {
 			fmt.Fprintf(os.Stderr, "cannot start the local report server: %v\n", err)
-			return 1
+			return codeEchec
 		}
-		return 0
+		return codeOK
 	}
 
-	runner := engine.New(checks.All(), engine.Config{
+	runner := engine.New(controles(), engine.Config{
 		BaselinePath:   *baseline,
 		ExceptionsPath: *exceptions,
 		Profile:        *profile,
@@ -431,9 +494,9 @@ func runServe() int {
 
 	if err := webui.Serve(rep, os.Stdout, !*noOpen); err != nil {
 		fmt.Fprintf(os.Stderr, "cannot start the local report server: %v\n", err)
-		return 1
+		return codeEchec
 	}
-	return 0
+	return codeOK
 }
 
 func osName() string   { return runtime.GOOS }
@@ -495,6 +558,16 @@ Options d'acceptation:
   --reason "..."              Pourquoi l'ecart est accepte (obligatoire).
   --by <nom>                  Qui l'a accepte.
   --days <n>                  Expire l'acceptation apres n jours.
+
+Options de comparaison:
+  --json <chemin>             Ecrit la comparaison en JSON.
+  --fail-on-change            Sort en 4 si un changement merite attention.
+
+Codes de sortie:
+  0  termine                  4  changement a examiner (diff)
+  1  erreur d'usage           5  trop de controles non evalues
+  2  note sous le seuil       6  echec, rapport non ecrit compris
+  3  integrite sous le seuil
 
 Exemples:
   argus

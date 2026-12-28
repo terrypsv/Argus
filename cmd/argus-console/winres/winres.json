@@ -32,7 +32,7 @@
       "0409": {
         "identity": {
           "name": "com.terrypsv.argus.console",
-          "version": "1.4.0.0"
+          "version": "1.4.1.0"
         },
         "description": "Console Argus",
         "minimum-os": "win10",

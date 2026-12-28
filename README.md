@@ -168,7 +168,7 @@ modifier le PATH système et déclarer une entrée de désinstallation en ont be
 ### Debian et dérivés
 
 ```bash
-sudo apt install ./argus_1.4.0_amd64.deb
+sudo apt install ./argus_1.4.1_amd64.deb
 argus --help
 man argus
 ```
@@ -181,13 +181,13 @@ référence d'intégrité, ni au fichier des exceptions : ce sont vos données.
 Argus demande macOS 13 Ventura ou plus récent, le minimum de Go 1.27 avec
 lequel il est compilé.
 
-Ouvrez `argus_1.4.0_darwin_arm64.pkg`. Le paquet n'est ni signé ni notarié :
+Ouvrez `argus_1.4.1_darwin_arm64.pkg`. Le paquet n'est ni signé ni notarié :
 Gatekeeper le refusera au double-clic, ce qui est le régime normal pour un
 éditeur inconnu. Deux issues :
 
 ```bash
 # clic droit puis Ouvrir, ou bien:
-sudo installer -pkg argus_1.4.0_darwin_arm64.pkg -target /
+sudo installer -pkg argus_1.4.1_darwin_arm64.pkg -target /
 ```
 
 Pour retirer le programme :
@@ -327,6 +327,21 @@ sudo ./argus scan --out ./rapports
 | `--fail-under <n>` | Code de sortie 2 si la note globale est inférieure à n. |
 | `--fail-under-integrity <n>` | Code de sortie 3 si la note d'intégrité est inférieure à n. |
 | `--max-unevaluated <n>` | Code de sortie 5 si plus de n contrôles n'ont pas pu être évalués. |
+
+Chaque code de sortie a un seul sens.
+
+| Code | Sens |
+|---|---|
+| 0 | Terminé, seuils respectés. |
+| 1 | Erreur d'usage, commande, option ou argument refusé. |
+| 2 | Note globale sous `--fail-under`. |
+| 3 | Note d'intégrité sous `--fail-under-integrity`. |
+| 4 | Changement à examiner, avec `argus diff --fail-on-change`. |
+| 5 | Trop de contrôles non évalués, avec `--max-unevaluated`. |
+| 6 | Échec, la commande n'a pas pu aboutir, rapport non écrit compris. |
+
+Un seuil franchi l'emporte sur un rapport non écrit, pour qu'un disque plein ne
+masque pas une alerte.
 
 En intégration continue, `--fail-under-integrity 100` est le seuil qui a du
 sens : il bloque le pipeline dès qu'un indicateur d'altération apparaît,
@@ -740,6 +755,9 @@ appartiennent ou pour lesquelles vous disposez d'une autorisation. Il rapporte
 une posture et des indicateurs ; il ne **garantit pas** qu'une machine est saine,
 et ne remplace ni un EDR, ni une journalisation centralisée, ni une réponse à
 incident professionnelle.
+
+Le [modèle de menace](docs/modele-de-menace.md) détaille les attaquants
+considérés, les limites assumées et le soin à prendre des rapports.
 
 ---
 

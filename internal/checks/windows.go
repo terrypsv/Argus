@@ -269,11 +269,7 @@ func signedPaths(paths []string) map[string]bool {
 	if len(paths) == 0 {
 		return res
 	}
-	var quoted []string
-	for _, p := range paths {
-		quoted = append(quoted, "'"+strings.ReplaceAll(p, "'", "''")+"'")
-	}
-	script := "@(" + strings.Join(quoted, ",") + ") | ForEach-Object { " +
+	script := psListe(paths) + " | ForEach-Object { " +
 		"$s = Get-AuthenticodeSignature -LiteralPath $_ -ErrorAction SilentlyContinue; " +
 		"if ($s -and $s.Status -eq 'Valid') { $_ } }"
 	out, err := psCmd(script)
