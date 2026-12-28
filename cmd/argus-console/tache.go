@@ -34,7 +34,7 @@ func modeTache() (bool, int) {
 	app := NouvelleApp(version)
 	chemin, err := localiserArgus()
 	if err != nil {
-		return true, 2
+		return true, codeEchec
 	}
 	app.binaire = chemin
 
@@ -53,7 +53,7 @@ func modeTache() (bool, int) {
 	suivi := &Analyse{}
 	if _, err := lancerAnalyse(app.binaire, opt, suivi); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		return true, 1
+		return true, codeEchec
 	}
 	return true, 0
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,6 +40,10 @@ func localiserArgus() (string, error) {
 	}
 	return "", fmt.Errorf("le programme %s est introuvable, ni à côté de la console ni dans le PATH", nom)
 }
+
+// codeEchec est le code qu'Argus rend quand il n'a pas pu aboutir. La console
+// le rend à son tour en mode tâche.
+const codeEchec = 6
 
 // Analyse suit une exécution en cours.
 //
@@ -238,10 +243,31 @@ func analyseOrdinaire(binaire string, args []string, suivi *Analyse) error {
 			suivi.noter(nomLisible(nom))
 		}
 	}
-	// Les codes 2, 3 et 4 signalent un seuil franchi, pas une panne: le rapport
-	// existe et doit être lu. L'appelant vérifie sa présence.
-	_ = cmd.Wait()
+	var sortie *exec.ExitError
+	if err := cmd.Wait(); errors.As(err, &sortie) {
+		return jugerCode(sortie.ExitCode())
+	} else if err != nil {
+		return err
+	}
 	return nil
+}
+
+// jugerCode sépare une panne d'un seuil franchi, d'après le code de sortie
+// d'Argus.
+//
+// Les codes 2 à 5 signalent un seuil: le rapport existe et doit être lu. Tout
+// autre code non nul est une panne, y compris ceux de Windows, -1 pour un
+// processus arrêté ou un grand nombre pour un plantage.
+func jugerCode(code int) error {
+	switch code {
+	case 0, 2, 3, 4, 5:
+		return nil
+	case 1:
+		return fmt.Errorf("argus a refusé la commande de la console, les deux programmes ne sont peut-être pas de la même version")
+	case codeEchec:
+		return fmt.Errorf("argus n'a pas pu aller au bout, son résultat n'a peut-être pas pu être écrit")
+	}
+	return fmt.Errorf("argus s'est arrêté de façon anormale (code %d)", code)
 }
 
 // extraireEtape reconnaît une ligne de progression.

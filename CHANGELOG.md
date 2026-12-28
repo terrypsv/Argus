@@ -11,6 +11,24 @@ de version décrit une conséquence.
 
 ## [Non publié]
 
+### Modifié
+
+- Chaque code de sortie a un seul sens. Une erreur d'usage sort en 1, options mal
+  formées comprises, et un échec d'exécution sort en 6. Une faute de frappe
+  sortait en 2, comme une note sous le seuil. Un script qui attendait 1 pour un
+  échec de lecture ou d'écriture doit être adapté (#113).
+- Un argument inattendu est refusé. Dans `argus scan rapports --fail-under 80`,
+  le seuil était ignoré sans un mot (#113).
+- `argus --help` et `argus --version` répondent comme `help` et `version` (#113).
+
+### Corrigé
+
+- `argus scan` sortait en 0 quand un rapport demandé n'avait pas pu être écrit.
+  Il sort en 6 (#113).
+- La console annonçait une référence d'intégrité prise même quand la commande
+  avait échoué. Elle lit désormais le code rendu par Argus, et distingue un seuil
+  franchi d'une panne (#113).
+
 ## [1.4.0] - 2026-12-28
 
 ### Sécurité
