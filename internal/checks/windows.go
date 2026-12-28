@@ -46,8 +46,6 @@ func DefaultCriticalPaths() []string {
 	}
 }
 
-var ps = []string{"-NoProfile", "-NonInteractive", "-Command"}
-
 // psCmd et psTypee posent une question à la session PowerShell de l'analyse.
 // Toute erreur interrompt la lecture et remonte.
 func psCmd(script string) (string, error) { return interroger(15*time.Second, script) }
