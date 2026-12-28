@@ -35,6 +35,7 @@ type Comparaison struct {
 	IntegriteAvant    int          `json:"integrity_before"`
 	IntegriteApres    int          `json:"integrity_after"`
 	Alarmants         int          `json:"alarming"`
+	Avertissements    []string     `json:"warnings,omitempty"`
 	Changements       []Changement `json:"changes"`
 }
 

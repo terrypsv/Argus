@@ -178,7 +178,7 @@ func ldPreloadCheck(ctx *engine.Context) []model.Finding {
 		if strings.HasPrefix(strings.ToUpper(l), "LD_PRELOAD") {
 			out = append(out, fail("KRN-ENVPRELOAD", "kernel",
 				"LD_PRELOAD défini globalement dans /etc/environment", model.SevHigh,
-				l, "Retirer, sauf si vous savez exactement pourquoi cette valeur est là."))
+				l, "Retirer, sauf si vous savez exactement pourquoi cette valeur est là.", l))
 		}
 	}
 	if len(out) == 0 {

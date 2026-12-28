@@ -11,6 +11,23 @@ de version décrit une conséquence.
 
 ## [Non publié]
 
+### Corrigé
+
+- `argus diff` ne regardait pas tous les inventaires. Un second binaire altéré,
+  une seconde extension de navigateur à permissions étendues ou une première
+  extension noyau tierce n'apparaissaient pas. Tous sont comparés, y compris quand
+  l'inventaire vient d'apparaître, et un test refuse un inventaire non classé
+  (#114).
+- Un redémarrage ou une mise à jour d'extension ne produit plus de faux
+  changements. Un même identifiant répété dans un rapport est comparé en entier
+  (#114).
+
+### Ajouté
+
+- `argus diff` et la console avertissent quand les deux rapports viennent de
+  machines, de profils ou de versions d'Argus différents. La comparaison en JSON
+  gagne le champ `warnings` (#114).
+
 ## [1.4.1] - 2026-12-28
 
 Version de sécurité. Sous Windows, la mise à jour est conseillée sans attendre.

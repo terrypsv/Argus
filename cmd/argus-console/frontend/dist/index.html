@@ -767,6 +767,8 @@ function vueChangements(){
        correcte où quelque chose vient d'apparaître.</p>
     ${messageConstat ? `<div class="avis"><b>${messageConstat.titre}</b>
        ${messageConstat.texte}</div>` : ""}
+    ${(c.warnings || []).length ? `<div class="avis"><b>Comparaison à lire avec prudence.</b>
+       ${c.warnings.map(echapper).join(". ")}.</div>` : ""}
     <div class="ecart">
       ${blocEcart("DURCISSEMENT", c.hardening_before, c.hardening_after)}
       ${blocEcart("INTÉGRITÉ", c.integrity_before, c.integrity_after)}
