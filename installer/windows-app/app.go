@@ -6,10 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 
 	"github.com/terrypsv/Argus/installer/windows-app/internal/setup"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"golang.org/x/sys/windows"
 )
 
 // App expose au frontal les seules opérations dont il a besoin.
@@ -94,10 +94,19 @@ func (a *App) Desinstaller(effacerDonnees bool) error {
 }
 
 // OuvrirConsole lance l'application fraîchement installée.
+//
+// L'Explorateur s'en charge, parce que l'installeur tourne en administrateur et
+// que tout ce qu'il lance hérite de ses droits. La console les gardait, et son
+// moteur d'affichage, commun à toutes les consoles du compte, empêchait ensuite
+// une console ordinaire de s'ouvrir. L'Explorateur, lui, n'a que les droits de
+// l'utilisateur. Son dossier est demandé à Windows, pas à l'environnement.
 func (a *App) OuvrirConsole() error {
-	chemin := filepath.Join(setup.RepertoireReel(), setup.ConsoleName)
-	cmd := exec.Command(chemin)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	dossier, err := windows.GetSystemWindowsDirectory()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(filepath.Join(dossier, "explorer.exe"),
+		filepath.Join(setup.RepertoireReel(), setup.ConsoleName))
 	if err := cmd.Start(); err != nil {
 		return err
 	}

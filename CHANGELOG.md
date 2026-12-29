@@ -61,6 +61,12 @@ de version décrit une conséquence.
 
 ### Corrigé
 
+- Le bouton d'arrêt d'une analyse ne répondait pas à chaque clic, et un motif en
+  cours de saisie pouvait disparaître. L'écran n'est plus redessiné à chaque
+  étape (#111).
+- À la fin de l'installation, la console s'ouvrait invisible et en
+  administrateur, et empêchait ensuite de l'ouvrir normalement. Elle s'ouvre
+  désormais avec les droits de l'utilisateur (#111).
 - La langue du compte n'est plus transmise aux outils sous Linux et macOS. La
   réponse de `ufw`, traduite sur un système en français, n'était pas reconnue
   (#104).
