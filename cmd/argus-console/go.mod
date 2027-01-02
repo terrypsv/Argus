@@ -13,7 +13,7 @@ module github.com/terrypsv/Argus/cmd/argus-console
 
 go 1.27.5
 
-require github.com/wailsapp/wails/v2 v2.17.4
+require github.com/wailsapp/wails/v2 v2.17.6
 
 require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
