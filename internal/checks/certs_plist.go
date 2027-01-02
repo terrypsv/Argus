@@ -52,16 +52,31 @@ func (n noeud) valeur(cle string) (noeud, bool) {
 	return noeud{}, false
 }
 
+// lirePlist lit une liste de propriétés XML et rend son dictionnaire. Les
+// éléments ne deviennent que du texte: rien de ce qu'écrit le fichier ne choisit
+// un type ni ne déclenche de code.
+func lirePlist(texte string) (noeud, error) {
+	var racine noeud
+	if err := xml.Unmarshal([]byte(texte), &racine); err != nil {
+		return noeud{}, err
+	}
+	if racine.XMLName.Local != "plist" || len(racine.Enfants) != 1 || racine.Enfants[0].XMLName.Local != "dict" {
+		return noeud{}, errors.New("liste de propriétés sans dictionnaire")
+	}
+	return racine.Enfants[0], nil
+}
+
 // lireReglagesConfiance lit l'export de security trust-settings-export.
 func lireReglagesConfiance(r io.Reader) ([]reglageConfiance, error) {
-	var racine noeud
-	if err := xml.NewDecoder(r).Decode(&racine); err != nil {
+	texte, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	racine, err := lirePlist(string(texte))
+	if err != nil {
 		return nil, fmt.Errorf("export des réglages de confiance illisible: %w", err)
 	}
-	if racine.XMLName.Local != "plist" || len(racine.Enfants) != 1 {
-		return nil, errors.New("export des réglages de confiance inattendu")
-	}
-	liste, ok := racine.Enfants[0].valeur("trustList")
+	liste, ok := racine.valeur("trustList")
 	if !ok || liste.XMLName.Local != "dict" {
 		return nil, errors.New("export des réglages de confiance sans liste")
 	}

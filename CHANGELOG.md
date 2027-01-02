@@ -58,8 +58,24 @@ de version décrit une conséquence.
 - Les certificats sont listés avec leur empreinte SHA-256 complète. `argus diff`
   sait encore les comparer à un rapport de la 1.4 (#115).
 
+- Les entrées de démarrage Windows 32 bits, celles de `RunOnce` pour le compte et
+  celles d'une stratégie sont lues. Une valeur dont le nom la cache à l'éditeur du
+  registre est signalée (#105).
+
 ### Corrigé
 
+- Un démarrage qui passe par PowerShell, `rundll32`, `sh` ou un autre programme du
+  système était jugé sur la signature de celui-ci, donc blanchi. C'est maintenant
+  le fichier réellement exécuté qui est jugé, et il est nommé. Une commande
+  encodée, un téléchargement ou du code écrit dans la commande restent suspects,
+  sous Windows comme sous macOS (#105).
+- Un programme de Windows copié hors de son dossier, par exemple `cmd.exe` renommé,
+  n'est plus rassurant parce que signé par Microsoft (#105).
+- Sous macOS, seule compte la signature d'un éditeur reconnu par Apple. Une
+  signature ad hoc, que porte tout programme compilé sur un Mac récent, passait
+  pour valable (#105).
+- Quand PowerShell ne répondait pas, toutes les entrées de démarrage devenaient
+  suspectes. Le contrôle est maintenant dit non évalué (#105).
 - Sous Linux, une racine ajoutée par l'administrateur passait pour livrée par la
   distribution, parce que le système la recopie dans son paquet (#115).
 - Sous macOS, une confiance accordée à un certificat absent des trousseaux n'était
