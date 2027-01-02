@@ -86,6 +86,30 @@ func evidenceKey(id, line string) string {
 	return line
 }
 
+// ajoutsCert sont les champs qu'une ligne de certificat n'avait pas en 1.4: le
+// compte concerné et l'empreinte SHA-256. À retirer après la 1.5.
+var ajoutsCert = regexp.MustCompile(`  \[compte [^\]]*\]|  sha256 [0-9a-f]{64}`)
+
+// ancienFormatCert dit si aucune ligne du constat ne porte d'empreinte SHA-256.
+func ancienFormatCert(f model.Finding) bool {
+	for _, l := range f.Evidence {
+		if strings.Contains(l, "  sha256 ") {
+			return false
+		}
+	}
+	return len(f.Evidence) > 0
+}
+
+// sansAjoutsCert ramène les clés à l'ancien format. Sans cela, le premier
+// rapport d'une nouvelle version donnerait toutes les racines pour remplacées.
+func sansAjoutsCert(lines map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, l := range lines {
+		out[ajoutsCert.ReplaceAllString(k, "")] = l
+	}
+	return out
+}
+
 // inventoryLines indexe les lignes comparables d'un constat par leur clé.
 func inventoryLines(f model.Finding) map[string]string {
 	lines := map[string]string{}
@@ -101,6 +125,9 @@ func inventoryLines(f model.Finding) map[string]string {
 // écrites, triées.
 func compareInventory(before, after model.Finding) (added, removed []string) {
 	old, now := inventoryLines(before), inventoryLines(after)
+	if strings.HasPrefix(before.ID, "CERT-") && (ancienFormatCert(before) || ancienFormatCert(after)) {
+		old, now = sansAjoutsCert(old), sansAjoutsCert(now)
+	}
 	for key, l := range now {
 		if _, known := old[key]; !known {
 			added = append(added, l)

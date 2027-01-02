@@ -50,11 +50,23 @@ de version décrit une conséquence.
 - `argus diff` et la console avertissent quand les deux rapports viennent de
   machines, de profils ou de versions d'Argus différents. La comparaison en JSON
   gagne le champ `warnings` (#114).
+- Les racines de confiance qu'un compte Windows ajoute pour lui seul sont lues, et
+  le compte est nommé. N'importe quel programme peut en poser une sans droits
+  d'administration, et Argus ne voyait que celles de la machine (#115).
+- Sous Linux, une racine glissée dans le paquet de la distribution ou déposée
+  dans le dossier qu'OpenSSL consulte est signalée comme ajoutée (#115).
+- Les certificats sont listés avec leur empreinte SHA-256 complète. `argus diff`
+  sait encore les comparer à un rapport de la 1.4 (#115).
 
 ### Corrigé
 
 - Les icônes de la console et de l'installeur sont nettes dans la barre de titre et
   la barre des tâches. Windows n'en recevait qu'une, qu'il redimensionnait (#163).
+- Sous Linux, une racine ajoutée par l'administrateur passait pour livrée par la
+  distribution, parce que le système la recopie dans son paquet (#115).
+- Sous macOS, une confiance accordée à un certificat absent des trousseaux n'était
+  pas vue, et des certificats sans confiance étaient comptés comme racines. Les
+  réglages du compte sont lus aussi (#115).
 - La langue du compte n'est plus transmise aux outils sous Linux et macOS. La
   réponse de `ufw`, traduite sur un système en français, n'était pas reconnue
   (#104).
