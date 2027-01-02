@@ -40,6 +40,9 @@ de version décrit une conséquence.
 
 ### Modifié
 
+- Le README montre la Console et gagne les sections Mettre à jour, Désinstaller et
+  Compatibilité. Les commandes macOS lançaient un binaire Linux, et l'ouverture du
+  paquet ne décrivait pas macOS 15 (#135).
 - Un rapport remplace l'ancien en une fois. Une écriture interrompue laisse
   l'ancien rapport intact au lieu d'un fichier tronqué (#109).
 - Le rapport navigateur s'ouvre sur `argus.localhost`, pour se distinguer des
