@@ -2,6 +2,7 @@ package engine
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,12 +39,12 @@ func TestApplyExceptionsTagsWithoutHiding(t *testing.T) {
 		{ID: "bl-off", Reason: "poste fixe"},
 	}}
 
-	n, expired := applyExceptions(findings, ef, day("2026-07-23"))
+	n, avertis := applyExceptions(findings, ef, day("2026-07-23"))
 	if n != 1 {
 		t.Fatalf("suppressed = %d, want 1 (matching must ignore case)", n)
 	}
-	if len(expired) != 0 {
-		t.Errorf("expired = %v, want none", expired)
+	if len(avertis) != 1 || !strings.Contains(avertis[0], "ancien format") {
+		t.Errorf("avertissements = %v, une exception sans preuve doit être signalée", avertis)
 	}
 
 	f := findings[0]
@@ -68,8 +69,8 @@ func TestApplyExceptionsIgnoresExpired(t *testing.T) {
 	if n != 0 {
 		t.Errorf("suppressed = %d, want 0", n)
 	}
-	if len(expired) != 1 || expired[0] != "BL-OFF" {
-		t.Errorf("expired = %v, want [BL-OFF]", expired)
+	if len(expired) != 1 || !strings.Contains(expired[0], "BL-OFF a expiré") {
+		t.Errorf("avertissements = %v, l'expiration de BL-OFF doit être dite", expired)
 	}
 	if findings[0].Accepted != "" {
 		t.Error("an expired exception must not neutralise the finding")

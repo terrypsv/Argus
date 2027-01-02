@@ -29,11 +29,18 @@ type Exception struct {
 	Le     string `json:"accepted_at"`
 	Expire string `json:"expires"`
 
+	// Preuves et EntierID disent ce que la décision couvre. Sans l'un ni l'autre,
+	// elle date d'avant les preuves et couvre tout l'identifiant.
+	Preuves  []string `json:"evidence"`
+	EntierID bool     `json:"whole_id"`
+
 	Titre         string `json:"titre,omitempty"`
 	Gravite       string `json:"gravite,omitempty"`
 	Connu         bool   `json:"connu"`
 	SansEcheance  bool   `json:"sansEcheance"`
 	Expiree       bool   `json:"expiree"`
+	Illisible     bool   `json:"illisible"`
+	Ancienne      bool   `json:"ancienne"`
 	JoursRestants int    `json:"joursRestants"`
 }
 
@@ -76,13 +83,16 @@ func (a *App) LesExceptions() ([]Exception, error) {
 			e.Gravite = c.Gravite
 			e.Connu = true
 		}
+		e.Ancienne = e.Preuves == nil && !e.EntierID
 		if e.Expire == "" {
 			e.SansEcheance = true
 			continue
 		}
 		fin, err := time.Parse("2006-01-02", e.Expire)
 		if err != nil {
-			e.SansEcheance = true
+			// Argus ne l'applique pas. La montrer sans échéance ferait croire
+			// qu'elle tient.
+			e.Illisible = true
 			continue
 		}
 		e.JoursRestants = int(fin.Sub(aujourdhui).Hours() / 24)

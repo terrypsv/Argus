@@ -100,6 +100,29 @@ test("aucun écran ne laisse passer un texte hostile", () => {
   }
 });
 
+test("assumer un indice d'altération demande une confirmation et montre ses preuves", async () => {
+  const p = ouvrir();
+  p.faire(etatHostile("RUN-SUSP") + `
+    bulletin.findings = [{ id: "RUN-SUSP", severity: "HIGH", title: "t", passed: false,
+      evidence: ["connue", "ajoutée"], uncovered: ["ajoutée"] }];
+    bulletin.started_at = "2026-12-28T10:00:00Z";
+    formulaireOuvert = "RUN-SUSP"; vueActive = "constats"; dessiner();
+    recu = []; window.go = { main: { App: { Accepter: async (...a) => { recu.push(a); } } } };`);
+  const rendu = p.elements.vue.innerHTML;
+  assert.match(rendu, /NOUVEAU<\/b> ajoutée/);
+  assert.ok(!rendu.includes("sans échéance (déconseillé)"));
+  Object.assign(p.elements, {
+    motif: { value: "essai", style: {}, focus(){} }, par: { value: "" }, jours: { value: "30" },
+    alteration: { checked: false, focus(){} },
+  });
+  await p.faire(`validerAcceptation("RUN-SUSP")`);
+  assert.equal(p.faire("recu.length"), 0, "accepté sans confirmation");
+  p.elements.alteration.checked = true;
+  await p.faire(`validerAcceptation("RUN-SUSP")`);
+  assert.deepEqual(JSON.parse(p.faire("JSON.stringify(recu)")),
+    [["RUN-SUSP", "essai", "", 30, "2026-12-28T10:00:00Z", true]]);
+});
+
 test("la progression ne remplace pas le bouton d'arrêt", () => {
   const p = ouvrir();
   p.faire(etatHostile("A") + "analyseEnCours = true; vueActive = 'bulletin'; dessiner();");

@@ -163,7 +163,10 @@ type Finding struct {
 	// Superseded names the finding that already charged for this exposure.
 	// The finding stays visible with its real severity; it simply is not
 	// counted twice, because one decision should cost points once.
-	Superseded string      `json:"superseded,omitempty"`
+	Superseded string `json:"superseded,omitempty"`
+	// Uncovered liste les preuves qu'une dérogation existante ne couvre pas, et
+	// qui laissent donc le constat ouvert.
+	Uncovered  []string    `json:"uncovered,omitempty"`
 	References []Reference `json:"references,omitempty"` // published controls this finding maps to
 }
 
@@ -203,6 +206,8 @@ type Report struct {
 	Verdict    string    `json:"verdict"`
 	Profile    string    `json:"profile,omitempty"`    // class of machine, deciding built-in waivers
 	Suppressed int       `json:"suppressed,omitempty"` // findings neutralised by an accepted exception
+	// Warnings dit ce que l'analyse n'a pas pris en compte, ou à tort peut-être.
+	Warnings []string `json:"warnings,omitempty"`
 	// Weights publishes the penalty attached to each severity, so a reader of
 	// the JSON can recompute the score instead of trusting it.
 	Weights  map[string]float64 `json:"weights"`

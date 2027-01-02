@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/terrypsv/Argus/internal/fichier"
-	"github.com/terrypsv/Argus/internal/model"
 )
 
 // DateLayout is the date format used in the exception file.
@@ -27,22 +26,24 @@ type Exception struct {
 	AcceptedBy string `json:"accepted_by,omitempty"`
 	AcceptedAt string `json:"accepted_at,omitempty"`
 	Expires    string `json:"expires,omitempty"` // YYYY-MM-DD; empty means never
+	// Evidence garde ce qui identifie chaque preuve examinée. Nulle, l'exception
+	// date d'avant ce champ, voir Ancienne.
+	Evidence []string `json:"evidence"`
+	// WholeID couvre l'identifiant entier, sur demande explicite.
+	WholeID bool `json:"whole_id,omitempty"`
 }
 
 // ExceptionFile is the on-disk format.
 type ExceptionFile struct {
+	Version    int         `json:"version,omitempty"`
 	Exceptions []Exception `json:"exceptions"`
 }
 
 // Expired reports whether the exception is past its expiry date. An unparsable
-// date is treated as never expiring rather than silently dropped, so a typo
-// cannot make an acceptance vanish without a word.
+// date is reported by Echeance, and the exception is not applied.
 func (e Exception) Expired(now time.Time) bool {
-	if e.Expires == "" {
-		return false
-	}
-	t, err := time.Parse(DateLayout, e.Expires)
-	if err != nil {
+	t, err := e.Echeance()
+	if err != nil || t.IsZero() {
 		return false
 	}
 	return now.After(t.AddDate(0, 0, 1))
@@ -64,12 +65,18 @@ func LoadExceptions(path string) (ExceptionFile, error) {
 	if err := json.Unmarshal(raw, &ef); err != nil {
 		return ef, fmt.Errorf("%s: %w", path, err)
 	}
+	// Une version inconnue peut porter une restriction que celle-ci ignorerait.
+	if ef.Version > VersionExceptions {
+		return ExceptionFile{}, fmt.Errorf("%s: format %d inconnu de cette version d'Argus, qui lit jusqu'au %d",
+			path, ef.Version, VersionExceptions)
+	}
 	return ef, nil
 }
 
 // SaveExceptions writes the file back, pretty-printed so it stays reviewable
 // in a pull request.
 func SaveExceptions(path string, ef ExceptionFile) error {
+	ef.Version = VersionExceptions
 	raw, err := json.MarshalIndent(ef, "", "  ")
 	if err != nil {
 		return err
@@ -119,38 +126,4 @@ func RemoveException(path, id string) (bool, error) {
 	}
 	ef.Exceptions = kept
 	return true, SaveExceptions(path, ef)
-}
-
-// applyExceptions tags accepted findings in place. Severity and Passed are
-// deliberately left untouched: the finding keeps its real weight so the report
-// can still show what it costs, and scoring simply skips anything carrying an
-// Accepted reason. Nothing is hidden - only acknowledged.
-func applyExceptions(findings []model.Finding, ef ExceptionFile, now time.Time) (suppressed int, expired []string) {
-	if len(ef.Exceptions) == 0 {
-		return 0, nil
-	}
-	active := map[string]Exception{}
-	for _, e := range ef.Exceptions {
-		if strings.TrimSpace(e.ID) == "" {
-			continue
-		}
-		if e.Expired(now) {
-			expired = append(expired, e.ID)
-			continue
-		}
-		active[strings.ToUpper(strings.TrimSpace(e.ID))] = e
-	}
-	for i := range findings {
-		f := &findings[i]
-		if f.Passed || f.Severity == model.SevInfo {
-			continue
-		}
-		e, ok := active[strings.ToUpper(f.ID)]
-		if !ok {
-			continue
-		}
-		f.Accepted = e.Reason
-		suppressed++
-	}
-	return suppressed, expired
 }

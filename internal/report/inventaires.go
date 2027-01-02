@@ -63,11 +63,11 @@ var (
 	identifiantKext  = regexp.MustCompile(`(?:^|\s)([A-Za-z][\w-]*(?:\.[\w-]+)+)`)
 )
 
-// evidenceKey rend ce qui identifie une ligne d'inventaire. Le PID et l'adresse
+// EvidenceKey rend ce qui identifie une ligne d'inventaire. Le PID et l'adresse
 // d'une extension noyau changent à chaque démarrage, la version d'une extension
 // à chaque mise à jour: les comparer tels quels ferait apparaître et disparaître
 // les mêmes éléments sans fin, et la ligne qui compte s'y perdrait.
-func evidenceKey(id, line string) string {
+func EvidenceKey(id, line string) string {
 	switch {
 	case strings.HasPrefix(id, "PROC-"):
 		return pidMac.ReplaceAllString(pidLinux.ReplaceAllString(line, ""), "(")
@@ -115,7 +115,7 @@ func inventoryLines(f model.Finding) map[string]string {
 	lines := map[string]string{}
 	for _, l := range f.Evidence {
 		if !noisyEvidence(f.ID, l) {
-			lines[evidenceKey(f.ID, l)] = l
+			lines[EvidenceKey(f.ID, l)] = l
 		}
 	}
 	return lines

@@ -56,6 +56,14 @@ func TestCodesDeSortie(t *testing.T) {
 	}
 	ecrire("avant.json")
 	ecrire("apres.json", model.Finding{ID: "RUN-SUSP", Severity: model.SevHigh, State: model.StateFailed})
+	for nom, brut := range map[string]string{
+		"illisible.json": `{"version":2,"exceptions":[{"id":"FW-NONE","reason":"essai","expires":"demain","evidence":[]}]}`,
+		"futur.json":     `{"version":99,"exceptions":[]}`,
+	} {
+		if err := os.WriteFile(nom, []byte(brut), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Un dossier ne s'ouvre pas en écriture, root compris.
 	if err := os.Mkdir("dossier", 0o700); err != nil {
 		t.Fatal(err)
@@ -104,6 +112,16 @@ func TestCodesDeSortie(t *testing.T) {
 		{"dossier de sortie impossible", codeEchec, []string{"scan", "--quiet", "--out", "avant.json"}},
 		{"référence non écrite", codeEchec, []string{"baseline", "--baseline", absent}},
 		{"exception non écrite", codeEchec, []string{"accept", "FW-NONE", "--reason", "essai", "--exceptions", absent}},
+		{"accept sans rapport lisible", codeEchec, []string{"accept", "FW-NONE", "--reason", "essai", "--report", "manque.json"}},
+		{"accept d'un identifiant que rien ne signale", codeUsage, []string{"accept", "FW-NONNE", "--reason", "essai"}},
+		{"accept d'une altération sans confirmation", codeUsage, []string{"accept", "INTEG-TAMPERED", "--reason", "essai"}},
+		{"accept d'une altération sans échéance", codeUsage, []string{"accept", "INTEG-TAMPERED", "--reason", "essai", "--integrity"}},
+		{"accept d'une altération trop longtemps", codeUsage, []string{"accept", "INTEG-TAMPERED", "--reason", "essai", "--integrity", "--days", "91"}},
+		{"accept d'une altération sans ses preuves", codeUsage, []string{"accept", "INTEG-TAMPERED", "--reason", "essai", "--integrity", "--days", "9", "--whole-id"}},
+		{"accept d'une altération confirmée", codeOK, []string{"accept", "INTEG-TAMPERED", "--reason", "essai", "--integrity", "--days", "9", "--exceptions", "e.json"}},
+		{"accept d'un identifiant inconnu confirmé", codeOK, []string{"accept", "FW-NONNE", "--reason", "essai", "--unknown-id", "--exceptions", "e.json"}},
+		{"échéance illisible", codeEchec, []string{"exceptions", "--exceptions", "illisible.json"}},
+		{"exceptions d'un format futur", codeEchec, []string{"exceptions", "--exceptions", "futur.json"}},
 		{"rapport illisible", codeEchec, []string{"diff", "manque.json", "apres.json"}},
 		{"comparaison non écrite", codeEchec, []string{"diff", "avant.json", "apres.json", "--json", "dossier"}},
 		{"rapport absent pour serve", codeEchec, []string{"serve", "--report", "manque.json"}},

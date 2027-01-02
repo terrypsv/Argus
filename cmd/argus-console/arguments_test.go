@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // donneesDEssai donne à la console un dossier de données jetable, avec une
@@ -24,7 +25,7 @@ func donneesDEssai(t *testing.T) (dossier, analyse string) {
 	analyse = filepath.Join(analyses, "2026-12-28T10-00-00.json")
 	dossier = filepath.Dir(analyses)
 	for f, contenu := range map[string]string{
-		analyse: `{"tool":"Argus","findings":[{"id":"RUN-SUSP","severity":"HIGH"}]}`,
+		analyse: `{"tool":"Argus","started_at":"2026-12-28T10:00:00Z","findings":[{"id":"RUN-SUSP","severity":"HIGH"}]}`,
 		filepath.Join(dossier, "argus-exceptions.json"): `{"exceptions":[{"id":"DISK-LOW-C","reason":"essai"}]}`,
 	} {
 		if err := os.WriteFile(f, []byte(contenu), 0o600); err != nil {
@@ -40,12 +41,16 @@ func TestLesArgumentsDeLaPageSontVerifies(t *testing.T) {
 	a := NouvelleApp("essai")
 	a.binaire = filepath.Join(t.TempDir(), "absent.exe") // jamais atteint par un refus
 
-	if !a.constatConnu("RUN-SUSP") || !a.constatConnu("DISK-LOW-C") {
+	quand := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	if rapportDuConstat("RUN-SUSP", quand) != analyse {
 		t.Error("un constat présent n'est pas reconnu")
 	}
+	if rapportDuConstat("RUN-SUSP", quand.Add(time.Second)) != "" {
+		t.Error("une décision porte sur une autre analyse que celle affichée")
+	}
 	refus := map[string]error{
-		"assumer un constat inconnu":   a.Accepter("INTEG-TAMPERED", "motif", "", 0),
-		"assumer une option":           a.Accepter("--exceptions", "motif", "", 0),
+		"assumer un constat inconnu":   a.Accepter("INTEG-TAMPERED", "motif", "", 0, quand, true),
+		"assumer une option":           a.Accepter("--exceptions", "motif", "", 0, quand, false),
 		"révoquer ce qui n'existe pas": a.Revoquer("RUN-SUSP"),
 		"profil inconnu":               a.EnregistrerReglages(Reglages{Profil: "serveur"}),
 		"durée négative":               a.EnregistrerReglages(Reglages{Profil: "audit", JoursConserves: -1}),

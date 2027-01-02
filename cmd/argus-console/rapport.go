@@ -32,6 +32,7 @@ type Bulletin struct {
 	Constats     []Constat          `json:"findings"`
 	Comptes      map[string]int     `json:"counts"`
 	Poids        map[string]float64 `json:"weights"`
+	Alertes      []string           `json:"warnings,omitempty"`
 }
 
 // Machine identifie le poste analyse.
@@ -74,6 +75,7 @@ type Constat struct {
 	Accepte     string   `json:"accepted,omitempty"`
 	ComptePar   string   `json:"superseded,omitempty"`
 	Erreur      string   `json:"error,omitempty"`
+	NonCouvert  []string `json:"uncovered,omitempty"`
 }
 
 // Ouvert indique si le constat est un ecart a traiter: ni reussi, ni purement
