@@ -3,6 +3,8 @@
 
 # Argus
 
+<img src="docs/logo.svg" width="72" alt="Logo d'Argus">
+
 **Vérifie si un ordinateur Windows, Linux ou macOS est bien protégé et s'il porte des traces d'intrusion, puis signale ce qui change d'un contrôle à l'autre.**
 
 Audit de posture d'un poste Windows, Linux ou macOS (noyau, comptes, chiffrement des disques, mécanismes de persistance, certificats racines), noté sur deux axes indépendants, durcissement et intégrité, avec suivi des dérives entre deux contrôles.
@@ -12,6 +14,10 @@ dépendance tierce** (bibliothèque standard Go uniquement), et s'utilise de tro
 façons, en ligne de commande, par un rapport interactif dans le navigateur, ou
 par une application de bureau sous Windows pour qui n'a pas envie d'apprendre
 des commandes.
+
+![Le bulletin de la Console, avec la note de durcissement, la note d'intégrité et le nombre de contrôles menés](docs/interface.png)
+
+*Le bulletin de la Console, sous Windows. Machine et notes inventées pour la capture.*
 
 > Le nom vient d'*Argos Panoptès*, le géant aux cent yeux de la mythologie
 > grecque : le gardien qui voit tout.
@@ -51,11 +57,11 @@ deux axes**, et une phrase de verdict traduit la situation.
 Exemple sur un poste Windows :
 
 ```text
-  DURCISSEMENT   68/100  D
+  DURCISSEMENT   68/100  D   11 contrôle(s) sur 11 mené(s) en entier
   [███████████████████████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒░]
    EXT-PERMISSIONS -18   BL-OFF -7   NET-PORT-TCP-445 -7
 
-  INTÉGRITÉ      57/100  E
+  INTÉGRITÉ      57/100  E   3 contrôle(s) sur 3 mené(s) en entier
   [██████████████████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒ ]
    INTEG-CHANGED -18   RUN-SUSP -18   INTEG-UPDATED -7
 ```
@@ -83,6 +89,11 @@ réactions :
 | `INTEG-UPDATED` | modifié, **avec** signature d'éditeur | `MEDIUM` | la référence est périmée, la reprendre |
 | `INTEG-CHANGED` | signature non applicable ou non vérifiable | `HIGH` | aller vérifier soi-même |
 
+Ce tri vaut pour Windows et macOS. Un binaire Linux ne porte pas de signature que
+le système sache vérifier, tout fichier modifié y est donc signalé en
+`INTEG-CHANGED`, et c'est `--verify-packages` qui le compare aux empreintes de la
+distribution.
+
 Deux précautions gouvernent ce mécanisme.
 
 **Seuls les exécutables sont jugés sur leur signature.** Une référence surveille
@@ -108,7 +119,7 @@ sur `lsass.exe` à cause d'une panne d'outillage.
 | Accès distant | configuration SSH | Remote Login, Remote Management, Screen Sharing | RDP + NLA |
 | Disques | SUID/SGID, world-writable, options de montage, occupation | FileVault, occupation | BitLocker, occupation |
 | Persistance | cron, systemd | LaunchAgents/Daemons vérifiés par signature | clés Run, tâches planifiées |
-| Réseau | ports en écoute, pare-feu | ports, pare-feu applicatif, mises à jour automatiques | ports, pare-feu Windows |
+| Réseau | ports TCP et UDP en écoute, services à risque exposés (bases de données, Docker, SMB, RDP, VNC, SNMP, TFTP), pare-feu | ports TCP en écoute, services TCP à risque exposés, pare-feu applicatif, mises à jour automatiques | ports TCP en écoute, services TCP à risque exposés, pare-feu Windows |
 | Antivirus | - | - | Defender et antivirus tiers via le Security Center |
 | Processus | binaire supprimé, exécution depuis `/tmp`, `memfd` | anomalies de processus | - |
 | Certificats racine | oui | oui | oui |
@@ -127,8 +138,9 @@ Quelques détails de conception qui évitent le bruit :
   motif de persistance n'est signalé que si son programme n'a pas de signature
   valide. Le rapport indique toujours **quel motif a déclenché**, pour qu'un faux
   positif se diagnostique sans lire le code.
-- Les systèmes de fichiers synthétiques et les montages en lecture seule sont
-  listés mais jamais signalés.
+- Les systèmes de fichiers synthétiques et les dossiers partagés de machine
+  virtuelle sont écartés de l'occupation des disques. Les montages en lecture
+  seule sont listés mais jamais signalés.
 - Le groupe Administrateurs est résolu par SID `S-1-5-32-544`, invariant quelle
   que soit la langue du système.
 - La configuration SSH n'est pénalisée que si `sshd` tourne réellement.
@@ -165,6 +177,10 @@ argus-installeur.exe
 Windows demandera votre autorisation au lancement : écrire dans `Program Files`,
 modifier le PATH système et déclarer une entrée de désinstallation en ont besoin.
 
+L'installeur n'est pas signé. SmartScreen peut l'arrêter, auquel cas vérifiez
+d'abord son empreinte avec `SHA256SUMS-windows.txt`, puis choisissez Informations
+complémentaires et Exécuter quand même.
+
 ### Debian et dérivés
 
 ```bash
@@ -181,12 +197,16 @@ référence d'intégrité, ni au fichier des exceptions : ce sont vos données.
 Argus demande macOS 13 Ventura ou plus récent, le minimum de Go 1.27 avec
 lequel il est compilé.
 
-Ouvrez `argus_1.4.1_darwin_arm64.pkg`. Le paquet n'est ni signé ni notarié :
-Gatekeeper le refusera au double-clic, ce qui est le régime normal pour un
-éditeur inconnu. Deux issues :
+Ouvrez `argus_1.4.1_darwin_arm64.pkg`, ou `argus_1.4.1_darwin_amd64.pkg` sur un
+Mac Intel. Le paquet n'est ni signé ni notarié, Gatekeeper le refusera au
+double-clic, ce qui est le régime normal pour un éditeur inconnu.
+
+- Sous macOS 13 et 14, faites un clic droit puis Ouvrir.
+- Depuis macOS 15, allez dans Réglages Système, Confidentialité et sécurité, puis
+  Ouvrir quand même.
+- Sur toutes les versions, la commande suivante l'installe :
 
 ```bash
-# clic droit puis Ouvrir, ou bien:
 sudo installer -pkg argus_1.4.1_darwin_arm64.pkg -target /
 ```
 
@@ -204,24 +224,49 @@ empreinte avant de l'exécuter**. Un outil de sécurité qu'on lance sans vérif
 son intégrité est une contradiction.
 
 ```bash
-# Linux et macOS
+# Linux
 sha256sum -c SHA256SUMS --ignore-missing
 chmod +x argus-linux-amd64
 ./argus-linux-amd64 scan
 ```
 
+```bash
+# macOS, argus-macos-amd64 sur un Mac Intel
+shasum -a 256 -c SHA256SUMS --ignore-missing
+chmod +x argus-macos-arm64
+xattr -d com.apple.quarantine argus-macos-arm64
+./argus-macos-arm64 scan
+```
+
 ```powershell
-# Windows
+# Windows, à comparer à la ligne de SHA256SUMS
 (Get-FileHash .\argus-windows-amd64.exe -Algorithm SHA256).Hash
 .\argus-windows-amd64.exe scan
 ```
 
-Sur macOS, un binaire téléchargé porte l'attribut de quarantaine. Après avoir
-vérifié l'empreinte :
+### Mettre à jour
 
-```bash
-xattr -d com.apple.quarantine argus-macos-arm64
-```
+Installez la nouvelle version par-dessus l'ancienne, avec l'installeur ou le
+paquet de la page [Releases](https://github.com/terrypsv/Argus/releases). Les
+rapports, la référence d'intégrité et les dérogations sont gardés.
+
+### Désinstaller
+
+- **Windows.** Paramètres, Applications, Argus, Désinstaller. Vos données ne sont
+  effacées que si vous cochez la case.
+- **Debian et dérivés.** `sudo apt remove argus`.
+- **macOS.** `sudo /usr/local/share/doc/argus/uninstall.sh`.
+
+### Compatibilité
+
+| Système | Architectures publiées | Vérifié sur |
+| --- | --- | --- |
+| Windows | x86-64 | Windows 11 |
+| Linux | x86-64, ARM 64 bits | Debian, Kali |
+| macOS 13 ou plus récent | Apple silicon, Intel | macOS 26 |
+
+L'application de bureau n'existe que pour Windows. Aucun binaire n'est encore
+signé.
 
 ### Compilation depuis les sources
 
@@ -249,8 +294,8 @@ son script `construire.ps1`.
 
 ### Depuis les sources, sans installer
 
-Trois scripts compilent et lancent l'outil sur place, pour essayer sans rien
-poser sur la machine :
+Quatre scripts servent à essayer sans rien poser sur la machine. `build.sh`
+compile pour les cinq cibles, les trois autres compilent et lancent l'analyse.
 
 ```bash
 ./scripts/build.sh          # compile pour les cinq cibles, dans ./dist
@@ -263,8 +308,9 @@ poser sur la machine :
 .\scripts\run.bat            # équivalent en double-clic, s'élève tout seul
 ```
 
-Aucun d'eux ne prend la référence d'intégrité de sa propre initiative. Ils
-signalent son absence et donnent la commande : la prendre revient à déclarer la
+Aucun d'eux ne prend la référence d'intégrité de sa propre initiative. `run.sh` et
+`run.bat` signalent son absence et donnent la commande, `run.ps1` ne la prend
+qu'avec `-Baseline` : la prendre revient à déclarer la
 machine saine, et ce jugement n'appartient pas à un script.
 
 Les binaires produits ainsi rapportent la version tirée de Git, comme une
@@ -276,7 +322,7 @@ publication depuis l'étiquette Git.
 ## Utilisation
 
 ```text
-argus                       Analyse, puis propose le rapport navigateur ou console.
+argus                       Demande où afficher le rapport, navigateur ou console, puis analyse.
 argus scan [options]        Analyse, rapport console. Affiche les deux notes.
 argus serve [options]       Analyse, puis rapport interactif dans le navigateur.
 argus baseline [--add a,b]  Enregistre les empreintes SHA-256 des fichiers critiques, plus ceux de --add.
@@ -317,9 +363,9 @@ sudo ./argus scan --out ./rapports
 | `--out <dossier>` | Écrit les deux formats dans le dossier. |
 | `--baseline <chemin>` | Fichier d'empreintes de référence. |
 | `--exceptions <chemin>` | Fichier des constats assumés. |
-| `--roots <liste>` | Remplace les racines de système de fichiers parcourues. |
+| `--roots <liste>` | Remplace les racines parcourues par les recherches SUID et world-writable, séparées par des virgules (Linux). |
 | `--profile <nom>` | Classe de machine : `workstation`, `audit`, `container`. |
-| `--quick` | Saute les parcours de disque lents (SUID, world-writable). Sans effet sous Windows, où ces parcours n'existent pas. |
+| `--quick` | Saute les parcours de disque lents (SUID, world-writable). Linux seulement, ces parcours n'existent ni sous Windows ni sous macOS. |
 | `--verify-packages` | Compare chaque fichier installé aux empreintes de la distribution (Linux). |
 | `--no-color` | Désactive la couleur. |
 | `--quiet` | Masque la progression contrôle par contrôle. |
@@ -380,7 +426,8 @@ reconfigurer : qui le pilote pilote la machine.
 n'associe aucun écran sont listés en bas de la page. Le jour où un contrôle est
 ajouté au moteur sans destination correspondante, elle le dit d'elle-même.
 
-L'élévation n'est demandée que pour l'analyse, jamais pour l'interface : faire
+L'élévation n'est demandée que pour l'analyse, son arrêt et la prise de la
+référence d'intégrité, jamais pour l'interface : faire
 tourner une fenêtre entière en administrateur donnerait ces privilèges à tout ce
 qu'elle affiche.
 
@@ -461,9 +508,13 @@ programme, un tableau de bord ou un SIEM.
 ### Surveillance continue
 
 `--fail-on-change` renvoie le code de sortie 4 dès qu'un changement nécessitant
-attention est détecté. Combiné à une tâche planifiée, cela transforme Argus en
-détecteur de dérive plutôt qu'en photographie ponctuelle. Sous Windows,
-l'installeur propose de mettre en place cette tâche.
+attention est détecté. Dans une tâche planifiée qui enchaîne `argus scan` et
+`argus diff`, cela transforme Argus en détecteur de dérive plutôt qu'en
+photographie ponctuelle.
+
+Sous Windows, l'installeur propose une tâche plus simple. Elle analyse la machine
+chaque semaine ou chaque jour, sans rien afficher, et conserve le rapport. Elle
+n'alerte pas, les changements se lisent dans l'écran Changements de la Console.
 
 ---
 
@@ -486,9 +537,10 @@ silencieusement lent.
 
 Trois filtres évitent le bruit :
 
-- **Seul le drapeau `5` déclenche.** `dpkg` et `rpm` signalent aussi les écarts
-  de taille, date, propriétaire et permissions, qui dérivent pour des raisons
-  banales. Seule une empreinte différente prouve que le contenu a changé.
+- **Seuls le drapeau `5` et un fichier disparu déclenchent.** `dpkg` et `rpm`
+  signalent aussi les écarts de taille, date, propriétaire et permissions, qui
+  dérivent pour des raisons banales. Seule une empreinte différente prouve que le
+  contenu a changé, et un fichier disparu est signalé à part, en gravité faible.
 - **La documentation ne remonte jamais en alerte.** Un changelog compressé sous
   `/usr/share/doc` change d'empreinte à chaque reconstruction du paquet.
 - **Les fichiers de configuration sont isolés.** Un `sshd_config` modifié est
@@ -500,7 +552,10 @@ Trois filtres évitent le bruit :
 
 `argus serve` analyse puis ouvre le rapport dans le navigateur. C'est la seule
 interface visuelle disponible sur Linux et macOS, et elle reste utile partout :
-sur un serveur, on analyse en SSH et on regarde le rapport sans rien installer.
+sur un serveur, on analyse en SSH avec `argus scan --json rapport.json`, on
+rapatrie le fichier, et on l'affiche sur son propre poste avec
+`argus serve --report rapport.json`. L'adresse ne s'ouvre que sur la machine où
+`argus serve` tourne.
 
 Le serveur est volontairement contraint, parce que c'est un outil d'audit qui
 expose un port :
@@ -542,7 +597,7 @@ sudo ./argus scan --profile audit
 | --- | --- | --- |
 | `workstation` (défaut) | Machine polyvalente | Aucune, tout s'applique. |
 | `audit` | Station de pentest ou d'analyse | ptrace, kptr, dmesg, `/tmp` et `/dev/shm` exécutables. Le pare-feu reste exigé. |
-| `container` | Charge conteneurisée | sysctls noyau, options de montage et filtrage, qui relèvent de l'hôte. |
+| `container` | Charge conteneurisée | ptrace, kptr, dmesg et rp_filter, options de montage et pare-feu, qui relèvent de l'hôte. Les autres sysctls restent notés. |
 
 Un profil n'est **pas** un second barème. Il déclare des dérogations intégrées
 qui empruntent la même mécanique que les dérogations manuelles : le constat reste
@@ -561,7 +616,8 @@ ses références **MITRE ATT&CK** (que fait l'attaquant, pour corréler avec les
 détections d'un SOC) et **ANSSI-BP-028** (durcissement GNU/Linux). Une
 correspondance n'est ajoutée qu'après vérification dans le document publié : une
 référence fausse ferait remonter une décision jusqu'à un texte qui ne dit pas
-cela.
+cela. À ce jour, ANSSI-BP-028 ne couvre qu'une recommandation, R25
+(`kernel.yama.ptrace_scope`).
 
 ---
 
@@ -622,11 +678,13 @@ symptôme sans sa cause est moins utile.
 ## Langue
 
 L'outil s'exprime **en français** : l'aide, l'en-tête, le verdict, les intitulés
-de catégories, les soixante-cinq contrôles des trois systèmes, la comparaison et
-la Console.
+de catégories, les contrôles des trois systèmes, la comparaison et la Console.
 
-Trois exceptions assumées :
+Les exceptions :
 
+- l'aide détaillée d'une commande, comme `argus scan --help`. `argus help` donne
+  les options en français ;
+- le constat `SYS-INFO`, qui décrit la machine ;
 - les **niveaux de gravité**, vocabulaire des CVE ;
 - la sortie **`--brief`**, faite de clés pour des scripts ;
 - les **clés du JSON et du Markdown**, qui servent de langue pivot pour
@@ -644,7 +702,7 @@ Une version anglaise est prévue ([issue #56](https://github.com/terrypsv/Argus/
 ## Architecture
 
 ```text
-main.go                     CLI : scan / baseline / accept / unaccept / diff / serve
+main.go                     CLI : scan / baseline / accept / unaccept / exceptions / diff / serve / version
 internal/
   model/     model.go       Finding, Severity, Axis, Report - le vocabulaire commun
   engine/    engine.go      exécute les contrôles, calcule les deux notes
@@ -655,6 +713,9 @@ internal/
              markdown.go    rapport Markdown
              diff.go        comparaison de deux rapports
              diff_json.go   la même, publiée pour d'autres programmes
+  outil/     outil.go       lance les outils du système, sans PATH ni environnement reçu
+  fichier/   fichier.go     écrit les fichiers d'un seul tenant, sans traverser un lien posé par un autre compte
+  schema/, finding/         conversion au format de constat partagé
   webui/     webui.go       serveur local (loopback, jeton, extinction auto)
   checks/    util.go        helpers partagés
              common.go      infos système et registre des contrôles
@@ -682,22 +743,28 @@ func monControle(ctx *engine.Context) []model.Finding {
         return []model.Finding{fail(
             "MON-001", "categorie", "Titre court et lisible",
             model.SevHigh,
-            "Ce qui a ete observe.",
+            "Ce qui a été observé.",
             "Comment corriger.",
             "ligne de preuve 1", "ligne de preuve 2",
         )}
     }
-    return []model.Finding{pass("MON-001", "categorie", "Controle satisfait")}
+    return []model.Finding{pass("MON-001", "categorie", "Contrôle satisfait")}
 }
 ```
 
-Deux choses à ne pas oublier :
+À ne pas oublier :
 
 - si le contrôle relève de l'intégrité et non du durcissement, ajoutez son
   préfixe d'identifiant à `integrityPrefixes` dans `model.go` ;
 - si le constat correspond à un écran de réglages Windows, ajoutez-le à la table
   `destinations` de `cmd/argus-console/actions.go`. Sans cela la Console
-  affichera le constat sans bouton, et le signalera en bas de sa page.
+  affichera le constat sans bouton, et le signalera en bas de sa page ;
+- si le contrôle n'a pas pu être mené, rendez `nonEvalue` (droits, option ou
+  référence manquants) ou `errFinding` (panne), jamais `pass` ;
+- si le constat porte des lignes de preuve, rangez son identifiant dans
+  `watchedInventories` ou `ignoredInventories` de `internal/report/inventaires.go`,
+  et si sa catégorie est nouvelle, ajoutez-la à `categoriesFrancaises`. Un test
+  refuse l'oubli.
 
 ---
 
@@ -723,10 +790,11 @@ Aucun de ces défauts n'était visible à la compilation.
 go test ./... -count=1
 ```
 
-La suite couvre la logique pure, sans dépendance à un système d'exploitation :
-classification par axe, calcul et bornage des notes, exclusion des dérogations
-avec conservation de la note brute, expiration et aller-retour du fichier
-d'exceptions, comparaison de rapports et filtrage des ports éphémères.
+La suite couvre la logique commune, classification par axe, calcul des notes,
+dérogations, comparaison de rapports, et des essais propres à chaque système, qui
+ne s'exécutent que sur celui-ci. La Console est un module distinct, lancez
+`go test ./...` depuis `cmd/argus-console`, et sa page s'essaie depuis la racine
+avec `node --test cmd/argus-console/frontend/essais/affichage.test.mjs`.
 
 Un cas mérite d'être signalé : `KRN-TAINT` relève de l'intégrité tandis que
 `KRN-KERNEL-KPTR_RESTRICT` relève du durcissement, malgré leur préfixe commun.
@@ -741,6 +809,12 @@ Sur une demande de fusion, Linux seul, plus une compilation croisée vers Window
 et macOS qui attrape une erreur dans les fichiers sous contrainte de
 compilation. Sur la branche principale et sur les étiquettes, les trois systèmes.
 
+Un second workflow passe sur chaque demande de fusion, sur la branche principale
+et chaque semaine. Il exécute govulncheck et staticcheck sur les trois modules,
+gosec pour les trois systèmes, compile la Console et l'installeur, et essaie
+l'affichage de la Console. Un signalement le fait échouer, et les exceptions de
+gosec sont écrites avec leur raison dans `.github/gosec.json`.
+
 GitHub ne compte pas les minutes à l'identique selon le système : Linux compte
 une fois, Windows deux, macOS dix, et chaque tâche est arrondie à la minute
 supérieure. Lancer la matrice complète sur chaque demande de fusion épuisait le
@@ -751,7 +825,8 @@ quota en une trentaine d'allers-retours.
 ## Pistes d'évolution
 
 - Version anglaise de l'interface
-- Correspondance de signatures façon YARA sur les fichiers suspects
+- Liste exportée des fichiers suspects, pour les faire examiner par un outil
+  d'analyse dédié ([issue #124](https://github.com/terrypsv/Argus/issues/124))
 - Sortie NDJSON pour ingestion SIEM
 - Console pour Linux et macOS
 - Signature du code et notarisation, pour que les binaires s'ouvrent sans
@@ -774,8 +849,8 @@ considérés, les limites assumées et le soin à prendre des rapports.
 
 ## Licence
 
-**Logiciel propriétaire.** Copyright (c) 2026 Terry Passave. Tous droits
+**Logiciel propriétaire.** Copyright (c) 2026 Terry PASSAVE. Tous droits
 réservés.
 
-Ce logiciel et sa documentation sont la propriété exclusive de Terry Passave.
+Ce logiciel et sa documentation sont la propriété exclusive de Terry PASSAVE.
 Aucune licence, expresse ou implicite, n'est accordée. Voir [LICENSE](LICENSE).
