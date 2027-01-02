@@ -72,6 +72,8 @@ de version décrit une conséquence.
 
 ### Corrigé
 
+- Les icônes de la console et de l'installeur sont nettes dans la barre de titre et
+  la barre des tâches. Windows n'en recevait qu'une, qu'il redimensionnait (#163).
 - Refuser l'arrêt d'une analyse administrateur figeait l'écran, puis jetait le
   résultat. L'analyse va maintenant au bout, son résultat est gardé et l'écran le
   dit (#111).

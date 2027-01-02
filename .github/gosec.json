@@ -56,6 +56,11 @@
       "raison": "Fichiers et dossiers de sortie nommes par l'utilisateur sur la ligne de commande. Suivi par #109."
     },
     {
+      "path": "(cmd/argus-console|installer/windows-app)/icone_windows\\.go$",
+      "rules": ["G103", "G104"],
+      "raison": "Appels a l'API Windows pour poser l'icone de la fenetre. Un echec laisse l'icone par defaut."
+    },
+    {
       "path": "cmd/argus-schema/main\\.go$",
       "rules": ["G104", "G306", "G703"],
       "raison": "Convertisseur en ligne de commande: il ecrit le fichier nomme par l'utilisateur, ou la sortie standard."

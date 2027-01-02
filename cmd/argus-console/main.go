@@ -63,8 +63,9 @@ func main() {
 		// s'affiche, ce qui se voit et fait bricolage.
 		BackgroundColour: &options.RGBA{R: 8, G: 9, B: 11, A: 1},
 
-		OnStartup: app.demarrage,
-		Bind:      []any{app},
+		OnStartup:  app.demarrage,
+		OnDomReady: poserIcones,
+		Bind:       []any{app},
 	})
 	if err != nil {
 		println("La Console Argus n'a pas pu démarrer:", err.Error())
