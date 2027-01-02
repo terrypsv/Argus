@@ -11,6 +11,11 @@
       "raison": "SHA-1 sert d'identifiant de certificat, l'empreinte que Windows et macOS affichent. Aucune decision de confiance ne repose dessus."
     },
     {
+      "path": "internal/checks/certs_plist\\.go$",
+      "rules": ["G709"],
+      "raison": "Lecture des listes de proprietes de macOS. Les elements ne deviennent que du texte, le fichier ne choisit aucun type et encoding/xml n'execute rien."
+    },
+    {
       "path": "internal/outil/outil(_windows)?\\.go$",
       "rules": ["G103", "G204", "G702"],
       "raison": "Seul endroit qui lance les outils du systeme. Le chemin est cherche dans les dossiers du systeme et l'environnement est reconstruit. L'appel non sur demande son dossier a Windows."
@@ -61,7 +66,7 @@
       "raison": "Convertisseur en ligne de commande: il ecrit le fichier nomme par l'utilisateur, ou la sortie standard."
     },
     {
-      "path": "cmd/argus-console/(argus|comparaison|exceptions|rapport|reference|reglages|stockage|systeme_windows)\\.go$",
+      "path": "cmd/argus-console/(argus|comparaison|exceptions|rapport|reference|reglages|stockage|systeme_windows|elevation_windows)\\.go$",
       "rules": ["G103", "G104", "G115", "G122", "G204", "G301", "G304", "G306", "G703"],
       "raison": "La console lit et range les rapports dans le dossier de l'utilisateur, lance argus.exe et appelle l'API Windows. Suivi par #109, #110 et #111."
     },

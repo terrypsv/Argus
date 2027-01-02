@@ -33,5 +33,4 @@ func TestUnCheminHostileNEstPasExecute(t *testing.T) {
 	}
 	editeurs, _ := verifySignatures(chemins)
 	seul("verifySignatures", slices.Collect(maps.Keys(editeurs)))
-	seul("signedPaths", slices.Collect(maps.Keys(signedPaths(chemins))))
 }

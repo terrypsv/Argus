@@ -100,11 +100,6 @@ var (
 
 func lower(s string) string { return strings.ToLower(s) }
 
-// suspicious tokens for Windows persistence artefacts.
-var winSuspicious = []string{`\temp\`, `\appdata\`, `\users\public\`, `\programdata\`,
-	"-enc", "-encodedcommand", "frombase64", "iex ", "invoke-expression",
-	"mshta", "rundll32", "regsvr32", "certutil", "bitsadmin", "downloadstring"}
-
 // eleve dit si l'analyse a les droits d'administration, d'après le niveau
 // d'intégrité du processus, élevé ou système. Une tâche lancée par le système
 // porte le second.
@@ -275,125 +270,45 @@ func winPorts(ctx *engine.Context) []model.Finding {
 	return jugerPorts(out)
 }
 
-// extractExePath pulls the executable path out of a `reg query` output line of
-// the form:  NAME    REG_SZ    "C:\path\app.exe" --flags
-func extractExePath(line string) string {
-	idx := strings.Index(line, "REG_")
-	if idx < 0 {
-		return ""
-	}
-	rest := line[idx:]
-	sp := strings.IndexAny(rest, " \t")
-	if sp < 0 {
-		return ""
-	}
-	rest = strings.TrimSpace(rest[sp:])
-	if rest == "" {
-		return ""
-	}
-	if strings.HasPrefix(rest, `"`) {
-		if end := strings.Index(rest[1:], `"`); end >= 0 {
-			return rest[1 : end+1]
-		}
-		return ""
-	}
-	low := lower(rest)
-	for _, ext := range []string{".exe", ".dll"} {
-		if i := strings.Index(low, ext); i >= 0 {
-			return rest[:i+len(ext)]
-		}
-	}
-	if s := strings.IndexAny(rest, " \t"); s >= 0 {
-		return rest[:s]
-	}
-	return rest
+// lectureDemarrage lit les valeurs que Windows lance à l'ouverture de session,
+// sans développer leurs variables. La vue 32 bits est à part, et l'oublier
+// laissait ces programmes invisibles.
+const lectureDemarrage = `
+$t=[char]9; $r=[Microsoft.Win32.Registry]; $v='Microsoft\Windows\CurrentVersion'
+foreach ($h in $r::LocalMachine,$r::CurrentUser) {
+  foreach ($c in "Software\$v\Run","Software\$v\RunOnce","Software\$v\Policies\Explorer\Run","Software\WOW6432Node\$v\Run","Software\WOW6432Node\$v\RunOnce") {
+    $k=$h.OpenSubKey($c); if (-not $k) { continue }
+    foreach ($n in $k.GetValueNames()) {
+      $d=$k.GetValue($n,$null,'DoNotExpandEnvironmentNames'); $p=$n -replace '[\x00-\x1f]','?'
+      if ($null -eq $d) { "$p${t}CACHEE$t"; continue }
+      $g=@{String='REG_SZ';ExpandString='REG_EXPAND_SZ'}[[string]$k.GetValueKind($n)]
+      if ($g) { "$p$t$g$t$($d -replace '[\x00-\x1f]',' ')" }
+    }
+  }
 }
-
-// signedPaths returns the subset of the given files that carry a valid
-// Authenticode signature. A signed binary from a real publisher living under
-// AppData is a normal per-user install, not persistence.
-func signedPaths(paths []string) map[string]bool {
-	res := map[string]bool{}
-	if len(paths) == 0 {
-		return res
-	}
-	script := psListe(paths) + " | ForEach-Object { " +
-		"$s = Get-AuthenticodeSignature -LiteralPath $_ -ErrorAction SilentlyContinue; " +
-		"if ($s -and $s.Status -eq 'Valid') { $_ } }"
-	out, err := psCmd(script)
-	if err != nil {
-		return res
-	}
-	for _, l := range strings.Split(out, "\n") {
-		if p := strings.TrimSpace(l); p != "" {
-			res[lower(p)] = true
-		}
-	}
-	return res
-}
+'FIN'`
 
 func winStartup(ctx *engine.Context) []model.Finding {
-	keys := []string{
-		`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`,
-		`HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`,
-		`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce`,
+	out, err := psCmd(lectureDemarrage)
+	if err != nil {
+		return []model.Finding{errFinding("RUN-UNKNOWN", "persistence", "Entrées de démarrage illisibles",
+			"Windows n'a pas répondu : "+err.Error())}
 	}
-	type candidate struct{ line, exe string }
-	var candidates []candidate
-	var inventory []string
+	return jugerDemarrage(out, cetteMachine(), verifySignatures)
+}
 
-	for _, k := range keys {
-		out, err := runCmd(8*time.Second, "reg", "query", k)
-		if err != nil {
-			continue
-		}
-		for _, l := range strings.Split(out, "\n") {
-			ll := strings.TrimSpace(l)
-			if ll == "" || strings.HasPrefix(ll, "HKEY") {
-				continue
-			}
-			inventory = append(inventory, trunc(ll, 120))
-			if containsAny(lower(ll), winSuspicious...) {
-				candidates = append(candidates, candidate{line: trunc(ll, 120), exe: extractExePath(ll)})
-			}
-		}
+// cetteMachine décrit le Windows analysé aux règles de classement.
+func cetteMachine() systemeWindows {
+	racine := os.Getenv("SystemRoot")
+	if racine == "" {
+		racine = `C:\Windows`
 	}
+	return systemeWindows{racine: racine, variable: os.Getenv, existe: estFichier}
+}
 
-	// Only ask Windows about the files we actually need to judge.
-	var toVerify []string
-	for _, c := range candidates {
-		if c.exe != "" {
-			toVerify = append(toVerify, c.exe)
-		}
-	}
-	signed := signedPaths(toVerify)
-
-	var suspicious, vouched []string
-	for _, c := range candidates {
-		if c.exe != "" && signed[lower(c.exe)] {
-			vouched = append(vouched, c.line)
-			continue
-		}
-		suspicious = append(suspicious, c.line)
-	}
-
-	var out []model.Finding
-	if len(suspicious) > 0 {
-		out = append(out, fail("RUN-SUSP", "persistence",
-			"Entrées de démarrage non signées dans un emplacement modifiable", model.SevHigh,
-			"Ces entrées s'exécutent à l'ouverture de session depuis temp, AppData ou ProgramData, ou emploient des commandes encodées ou des binaires du système détournés, et ne portent aucune signature Authenticode valide.",
-			"Vérifier chacune, retirer ce que vous n'avez pas installé.", capEvidence(suspicious)...))
-	}
-	if len(vouched) > 0 {
-		out = append(out, info("RUN-SIGNED", "persistence",
-			fmt.Sprintf("%d entrée(s) de démarrage signée(s) en emplacement modifiable", len(vouched)),
-			"Installations par utilisateur provenant d'éditeurs identifiés. La signature étant valide, elles ne sont pas comptées comme persistance. À examiner tout de même si l'une vous est inconnue.",
-			capEvidence(vouched)...))
-	}
-	out = append(out, info("RUN-INV", "persistence",
-		fmt.Sprintf("%d entrée(s) de démarrage", len(inventory)),
-		"Passer en revue l'inventaire de démarrage.", capEvidence(inventory)...))
-	return out
+func estFichier(chemin string) bool {
+	i, err := os.Stat(chemin)
+	return err == nil && i.Mode().IsRegular()
 }
 
 func winTasks(ctx *engine.Context) []model.Finding {
@@ -402,11 +317,7 @@ func winTasks(ctx *engine.Context) []model.Finding {
 		return []model.Finding{errFinding("TASK-UNKNOWN", "persistence", "Tâches planifiées non énumérables",
 			"Windows n'a pas répondu : "+err.Error())}
 	}
-	racine := os.Getenv("SystemRoot")
-	if racine == "" {
-		racine = `C:\Windows`
-	}
-	return jugerTaches(out, systemeWindows{racine: racine, variable: os.Getenv, existe: fileExists}, verifySignatures)
+	return jugerTaches(out, cetteMachine(), verifySignatures)
 }
 
 func winAdmins(ctx *engine.Context) []model.Finding {

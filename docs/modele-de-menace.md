@@ -37,8 +37,8 @@ sortie appartiennent à un compte ordinaire.
 |---|---|
 | Référence, dérogation ou profil modifiés par un programme sans droits, puis lus par une analyse élevée | À traiter, #109 |
 | Rapport écrit à travers un lien posé à l'avance | Traité par #109, test `fichier_test.go` |
-| Commande préparée dans un dossier temporaire puis exécutée en administrateur | À traiter, #111 |
-| Copie d'Argus prise hors du dossier d'installation, puis élevée | À traiter, #111 |
+| Commande préparée dans un dossier temporaire puis exécutée en administrateur | Traité par #111, `argus.exe` est lancé directement et sa progression passe par un tube, test `elevation_windows_test.go` |
+| Copie d'Argus prise hors du dossier d'installation, puis élevée | Traité par #111, test `TestVerifierDans` |
 
 ### Tâche planifiée
 
@@ -49,7 +49,7 @@ pour une analyse lancée à la main, car personne ne valide.
 | Menace | État |
 |---|---|
 | Réglages ou dérogations modifiés entre deux analyses | À traiter, #109 |
-| Exécutable remplaçable, si l'installation est faite hors de Program Files | L'installeur le signale, le choix reste à l'administrateur |
+| Exécutable remplaçable, si l'installation est faite hors de Program Files | L'installeur le signale, et la console refuse de lui donner les droits, #111 |
 | Analyse en échec prise pour une analyse propre | Traité par #113, test `codes_test.go` |
 
 ### Sous-processus
