@@ -17,7 +17,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/terrypsv/Argus/internal/checks"
 	"github.com/terrypsv/Argus/internal/engine"
@@ -139,6 +138,10 @@ func runScan() int {
 	} else {
 		report.Console(os.Stdout, rep, useColor(*noColor))
 	}
+	// Dits même en silence: une dérogation qui ne s'applique pas change la note.
+	for _, a := range rep.Warnings {
+		fmt.Fprintf(os.Stderr, "attention : %s\n", a)
+	}
 
 	// Optional file outputs.
 	ecrits := true
@@ -170,69 +173,6 @@ func runScan() int {
 	if !ecrits {
 		return codeEchec
 	}
-	return codeOK
-}
-
-// runAccept records a reviewed finding as a known exception. It refuses to run
-// without a reason: an acceptance nobody can justify later is worse than the
-// finding it hides.
-func runAccept() int {
-	fs := flag.NewFlagSet("accept", flag.ContinueOnError)
-	exceptions := fs.String("exceptions", "argus-exceptions.json", "exception file to write to")
-	reason := fs.String("reason", "", "why this finding is accepted (required)")
-	by := fs.String("by", "", "who accepted it")
-	days := fs.Int("days", 0, "expire the acceptance after N days (0 = never)")
-
-	// Go's flag package stops parsing at the first positional argument, so
-	// `accept BL-OFF --reason "..."` would silently discard every flag. Lift
-	// the finding ID out first, then parse what remains. This accepts the ID
-	// on either side of the flags.
-	args := os.Args[1:]
-	var id string
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		id = args[0]
-		args = args[1:]
-	}
-	if code, suite := lireOptions(fs, args); !suite {
-		return code
-	}
-	surplus := fs.Args()
-	if id == "" && len(surplus) > 0 {
-		id, surplus = surplus[0], surplus[1:]
-	}
-	if refuserSurplus(surplus) {
-		return codeUsage
-	}
-
-	if strings.TrimSpace(id) == "" {
-		fmt.Fprintln(os.Stderr, "usage: argus accept <FINDING-ID> --reason \"...\" [--by name] [--days 90]")
-		return codeUsage
-	}
-	id = strings.ToUpper(strings.TrimSpace(id))
-	if strings.TrimSpace(*reason) == "" {
-		fmt.Fprintln(os.Stderr, "--reason is required: an undocumented exception is just a hidden risk")
-		return codeUsage
-	}
-
-	e := engine.Exception{
-		ID:         id,
-		Reason:     strings.TrimSpace(*reason),
-		AcceptedBy: strings.TrimSpace(*by),
-		AcceptedAt: time.Now().Format(engine.DateLayout),
-	}
-	if *days > 0 {
-		e.Expires = time.Now().AddDate(0, 0, *days).Format(engine.DateLayout)
-	}
-	if err := engine.AddException(*exceptions, e); err != nil {
-		fmt.Fprintf(os.Stderr, "cannot write %s: %v\n", *exceptions, err)
-		return codeEchec
-	}
-	if e.Expires != "" {
-		fmt.Printf("%s accepted until %s, recorded in %s.\n", id, e.Expires, *exceptions)
-	} else {
-		fmt.Printf("%s accepted (no expiry), recorded in %s.\n", id, *exceptions)
-	}
-	fmt.Println("It will still appear in reports, flagged as accepted, but will no longer affect the score.")
 	return codeOK
 }
 
@@ -280,85 +220,6 @@ func ecrireRapport(format, path string, opt fichier.Options, ecrire func(io.Writ
 	}
 	fmt.Fprintf(os.Stderr, "Rapport %s écrit dans %s\n", format, path)
 	return true
-}
-
-// runUnaccept revokes a previously accepted finding.
-func runUnaccept() int {
-	fs := flag.NewFlagSet("unaccept", flag.ContinueOnError)
-	exceptions := fs.String("exceptions", "argus-exceptions.json", "exception file to edit")
-
-	args := os.Args[1:]
-	var id string
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		id = args[0]
-		args = args[1:]
-	}
-	if code, suite := lireOptions(fs, args); !suite {
-		return code
-	}
-	surplus := fs.Args()
-	if id == "" && len(surplus) > 0 {
-		id, surplus = surplus[0], surplus[1:]
-	}
-	if refuserSurplus(surplus) {
-		return codeUsage
-	}
-	if strings.TrimSpace(id) == "" {
-		fmt.Fprintln(os.Stderr, "usage: argus unaccept <FINDING-ID>")
-		return codeUsage
-	}
-
-	removed, err := engine.RemoveException(*exceptions, id)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "cannot update %s: %v\n", *exceptions, err)
-		return codeEchec
-	}
-	if !removed {
-		fmt.Printf("No exception recorded for %s.\n", strings.ToUpper(id))
-		return codeUsage
-	}
-	fmt.Printf("%s is no longer accepted; it will count against the score again.\n", strings.ToUpper(id))
-	return codeOK
-}
-
-// runExceptions lists what is currently being carried, expired entries included.
-func runExceptions() int {
-	fs := flag.NewFlagSet("exceptions", flag.ContinueOnError)
-	path := fs.String("exceptions", "argus-exceptions.json", "exception file to read")
-	if code, suite := lireOptions(fs, os.Args[1:]); !suite {
-		return code
-	}
-	if refuserSurplus(fs.Args()) {
-		return codeUsage
-	}
-
-	ef, err := engine.LoadExceptions(*path)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "cannot read %s: %v\n", *path, err)
-		return codeEchec
-	}
-	if len(ef.Exceptions) == 0 {
-		fmt.Printf("No exceptions recorded in %s.\n", *path)
-		return codeOK
-	}
-	now := time.Now()
-	fmt.Printf("Exceptions recorded in %s:\n\n", *path)
-	for _, e := range ef.Exceptions {
-		state := "active, no expiry"
-		if e.Expired(now) {
-			state = "EXPIRED - no longer applied"
-		} else if e.Expires != "" {
-			state = "expires " + e.Expires
-		}
-		fmt.Printf("  %-16s %s\n", model.Visible(e.ID), model.Visible(state))
-		fmt.Printf("    reason : %s\n", model.Visible(e.Reason))
-		if e.AcceptedBy != "" {
-			fmt.Printf("    by     : %s on %s\n", model.Visible(e.AcceptedBy), model.Visible(e.AcceptedAt))
-		}
-		fmt.Println()
-	}
-	fmt.Println("Revoke one with: argus unaccept <FINDING-ID>")
-	return codeOK
 }
 
 // runDiff compares two JSON reports. In host security the meaningful signal is
@@ -538,6 +399,10 @@ Options d'acceptation:
   --reason "..."              Pourquoi l'ecart est accepte (obligatoire).
   --by <nom>                  Qui l'a accepte.
   --days <n>                  Expire l'acceptation apres n jours.
+  --report <rapport.json>     Rapport examine. Sans lui, une analyse est lancee.
+  --integrity                 Confirme un indice d'alteration, avec --days 1 a 90.
+  --whole-id                  Couvre aussi ce qui s'ajoutera (deconseille).
+  --unknown-id                Accepte un identifiant que l'analyse ne signale pas.
 
 Options de comparaison:
   --json <chemin>             Ecrit la comparaison en JSON.

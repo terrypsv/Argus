@@ -143,7 +143,7 @@ func (r *Runner) Run() model.Report {
 	// Accepted exceptions are neutralised before scoring, but stay in the report.
 	ef, err := LoadExceptions(r.ctx.Config.ExceptionsPath)
 	if err != nil {
-		r.ctx.logf("exceptions: %v", err)
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("aucune exception n'est appliquée, %v", err))
 	}
 	// A profile contributes waivers of its own. The user's file wins on
 	// conflict: an explicit local decision outranks a class default.
@@ -164,11 +164,9 @@ func (r *Runner) Run() model.Report {
 
 	correlateReachability(rep.Findings)
 
-	suppressed, expired := applyExceptions(rep.Findings, ef, time.Now())
+	suppressed, avertissements := applyExceptions(rep.Findings, ef, time.Now())
 	rep.Suppressed = suppressed
-	for _, id := range expired {
-		r.ctx.logf("l'exception pour %s a expiré et ne s'applique plus", id)
-	}
+	rep.Warnings = append(rep.Warnings, avertissements...)
 
 	rep.Hardening = axisScore(rep.Findings, model.AxisHardening)
 	rep.Integrity = axisScore(rep.Findings, model.AxisIntegrity)

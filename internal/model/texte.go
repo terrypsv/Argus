@@ -67,6 +67,9 @@ func (r *Report) Neutraliser() {
 	} {
 		*p = Visible(*p)
 	}
+	for i := range r.Warnings {
+		r.Warnings[i] = Visible(r.Warnings[i])
+	}
 	for i := range r.Findings {
 		f := &r.Findings[i]
 		for _, p := range []*string{
@@ -76,6 +79,9 @@ func (r *Report) Neutraliser() {
 		}
 		for j := range f.Evidence {
 			f.Evidence[j] = Visible(f.Evidence[j])
+		}
+		for j := range f.Uncovered {
+			f.Uncovered[j] = Visible(f.Uncovered[j])
 		}
 		for j := range f.References {
 			ref := &f.References[j]

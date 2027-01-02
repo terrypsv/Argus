@@ -361,23 +361,57 @@ function corpsConstat(f){
   </div>`;
 }
 
+// Meme liste que integrityPrefixes, dans le moteur. S'il manque un prefixe ici,
+// le moteur refuse la decision et dit pourquoi: rien ne passe en silence.
+const ALTERATION = /^(PROC|INTEG|RUN|TASK|CRON|SVC|LA|ACC|SUID|KEXT|PKG)-|^KRN-(TAINT|LDPRELOAD|ENVPRELOAD)/;
+
+// ceQuiSeraCouvert montre les preuves sur lesquelles porte la decision. Celles
+// qu'une decision precedente ne couvrait pas sont marquees: prolonger sans les
+// voir reviendrait a les accepter.
+function ceQuiSeraCouvert(id){
+  const f = (bulletin?.findings || []).find(x => x.id === id);
+  if (!f) return html`<p class="pourquoi">L'analyse affichée ne signale pas ce constat.
+     Relancez une analyse pour décider sur ce qu'elle montre.</p>`;
+  const preuves = f.evidence || [];
+  const neuves = new Set(f.uncovered || []);
+  const triees = [...preuves.filter(p => neuves.has(p)), ...preuves.filter(p => !neuves.has(p))];
+  return html`<p class="pourquoi">${preuves.length
+      ? html`La décision couvre ce que l'analyse affichée montre, et rien de plus. Tout
+         élément qui s'ajoutera rouvrira le constat.`
+      : "Ce constat ne porte aucune preuve. S'il en montre une plus tard, il se rouvrira."}</p>
+    ${preuves.length ? html`<div class="preuves">
+      ${triees.slice(0, 40).map(p => html`<div>${neuves.has(p) ? html`<b class="c-crit">NOUVEAU</b> ` : ""}${p}</div>`)}
+      ${triees.length > 40 ? html`<div style="color:var(--dim)">et ${triees.length - 40} de plus</div>` : ""}
+    </div>` : ""}`;
+}
+
+// choixEcheance retire la duree sans limite a un indice d'alteration, que le
+// moteur refuserait.
+function choixEcheance(id){
+  const altere = ALTERATION.test(id);
+  return html`<div class="champ"><label>REVOIR DANS</label>
+      <select id="jours">
+        <option value="90">90 jours</option>
+        <option value="30">30 jours</option>
+        ${altere ? "" : html`<option value="180">180 jours</option>
+        <option value="0">sans échéance (déconseillé)</option>`}
+      </select></div>
+    ${altere ? html`<div class="champ"><label><input type="checkbox" id="alteration">
+      J'ai vérifié que ce n'est pas une intrusion <span class="oblig">obligatoire</span></label></div>` : ""}`;
+}
+
 function formulaireAcceptation(f){
   return html`<div class="form">
     <h4>Assumer ce constat</h4>
     <p class="pourquoi">Il restera visible dans chaque rapport, avec sa gravité d'origine
        et votre motif. Une machine où l'on assume des constats ne peut pas se présenter
        comme irréprochable: la note sans exception reste affichée à côté de l'autre.</p>
+    ${ceQuiSeraCouvert(f.id)}
     <div class="champ"><label>MOTIF <span class="oblig">obligatoire</span></label>
       <input id="motif" placeholder="Pourquoi ce constat est-il acceptable ?"></div>
     <div class="champ"><label>DÉCIDÉ PAR</label>
       <input id="par" placeholder="votre nom"></div>
-    <div class="champ"><label>REVOIR DANS</label>
-      <select id="jours">
-        <option value="90">90 jours</option>
-        <option value="30">30 jours</option>
-        <option value="180">180 jours</option>
-        <option value="0">sans échéance (déconseillé)</option>
-      </select></div>
+    ${choixEcheance(f.id)}
     <div class="actions">
       <button class="btn p" data-valider="${f.id}">ENREGISTRER</button>
       <button class="btn" data-annulerform="1">ANNULER</button>
@@ -736,7 +770,8 @@ function vueExceptions(){
 function carteException(e){
   const ouvert = exceptionOuverte === e.id;
   let etat, teinte;
-  if (e.sansEcheance){ etat = "SANS ÉCHÉANCE"; teinte = "high"; }
+  if (e.illisible){ etat = "NON APPLIQUÉE"; teinte = "crit"; }
+  else if (e.sansEcheance){ etat = "SANS ÉCHÉANCE"; teinte = "high"; }
   else if (e.expiree){ etat = "EXPIRÉE"; teinte = "crit"; }
   else if (e.joursRestants <= 15){ etat = e.joursRestants + " JOURS"; teinte = "med"; }
   else { etat = e.joursRestants + " JOURS"; teinte = "assume"; }
@@ -751,6 +786,11 @@ function carteException(e){
       ${e.expiree ? html`<div class="assume"><b>Cette exception a expiré.</b>
          Le constat est redevenu un écart ouvert et compte de nouveau dans la note.
          Prolongez-la si la décision tient toujours, révoquez-la sinon.</div>` : ""}
+      ${e.illisible ? html`<div class="assume"><b>L'échéance ne se lit pas.</b>
+         Argus n'applique pas cette exception. Prolongez-la pour lui donner une date.</div>` : ""}
+      ${e.ancienne ? html`<div class="assume"><b>Cette décision couvre tout ce qui s'ajoutera.</b>
+         Elle date d'avant la prise en compte des preuves. Prolongez-la pour la limiter à ce
+         que l'analyse montre aujourd'hui.</div>` : ""}
       ${e.sansEcheance ? html`<div class="assume"><b>Cette exception n'expire jamais.</b>
          Sans échéance, "temporaire" devient "permanent" en silence, et plus personne ne
          revient sur la décision. Une échéance force une revue.</div>` : ""}
@@ -759,6 +799,8 @@ function carteException(e){
         <tr><td>DÉCIDÉ PAR</td><td class="v">${e.accepted_by || "non précisé"}</td></tr>
         <tr><td>LE</td><td class="v">${e.accepted_at || ""}</td></tr>
         <tr><td>EXPIRE</td><td class="v">${e.sansEcheance ? "jamais" : e.expires}</td></tr>
+        ${e.ancienne ? "" : html`<tr><td>PORTÉE</td><td class="v">${e.whole_id ? "tout l'identifiant"
+          : (e.evidence || []).length ? (e.evidence.length + " élément(s) examiné(s)") : "ce constat, sans preuve"}</td></tr>`}
         ${!e.connu ? html`<tr><td>CONSTAT</td><td>Absent de la dernière analyse: il ne se
           déclenche plus, ou le contrôle n'a pas tourné.</td></tr>` : ""}
       </table>
@@ -780,17 +822,12 @@ function formulaireProlongation(e){
     <p class="pourquoi">Le motif reste celui d'origine, sauf si vous le changez. Une
        prolongation est une décision nouvelle: si la raison d'il y a trois mois ne tient
        plus, c'est le moment de le dire plutôt que de repousser l'échéance.</p>
+    ${ceQuiSeraCouvert(e.id)}
     <div class="champ"><label>MOTIF <span class="oblig">obligatoire</span></label>
       <input id="motif" value="${e.reason}"></div>
     <div class="champ"><label>DÉCIDÉ PAR</label>
       <input id="par" value="${e.accepted_by || ""}"></div>
-    <div class="champ"><label>REVOIR DANS</label>
-      <select id="jours">
-        <option value="90">90 jours</option>
-        <option value="30">30 jours</option>
-        <option value="180">180 jours</option>
-        <option value="0">sans échéance (déconseillé)</option>
-      </select></div>
+    ${choixEcheance(e.id)}
     <div class="actions">
       <button class="btn p" data-valider="${e.id}">ENREGISTRER</button>
       <button class="btn" data-annulerform="1">ANNULER</button>
@@ -917,6 +954,8 @@ async function validerAcceptation(id){
   const motif = document.getElementById("motif")?.value?.trim() || "";
   const par = document.getElementById("par")?.value?.trim() || "";
   const jours = parseInt(document.getElementById("jours")?.value || "0", 10);
+  const altere = ALTERATION.test(id);
+  const confirmation = document.getElementById("alteration");
 
   if (!motif){
     // Le motif est refuse ici plutot que par le moteur: l'utilisateur voit
@@ -927,8 +966,13 @@ async function validerAcceptation(id){
     return;
   }
 
+  if (altere && !confirmation?.checked){
+    confirmation?.focus();
+    return;
+  }
+
   try {
-    await go().Accepter(id, motif, par, jours);
+    await go().Accepter(id, motif, par, jours, bulletin?.started_at || "0001-01-01T00:00:00Z", altere);
   } catch (e) {
     messageConstat = { titre: "L'enregistrement a échoué.", texte: String(e) };
     dessiner(); return;

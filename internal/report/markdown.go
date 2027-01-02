@@ -21,6 +21,9 @@ func Markdown(w io.Writer, rep model.Report) {
 		fmt.Fprintf(w, "Scanned under the %s profile: some controls are waived by design for this class of machine.\n\n", codeMD(rep.Profile))
 	}
 
+	for _, l := range rep.Warnings {
+		fmt.Fprintf(w, "> **Attention :** %s\n\n", texteMD(l))
+	}
 	fmt.Fprintf(w, "| Axis | Score | Grade | Open issues | Accepted | Without exceptions | Coverage |\n| --- | --- | --- | --- | --- | --- | --- |\n")
 	fmt.Fprintf(w, "| Hardening - is this host configured to resist attack? | %d / 100 | %s | %d | %d | %d (%s) | %s |\n",
 		rep.Hardening.Score, rep.Hardening.Grade, rep.Hardening.Issues,

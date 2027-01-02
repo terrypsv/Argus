@@ -165,18 +165,26 @@ func (a *App) emettreProgression() {
 // qu'elle recouvre. Le constat reste visible dans chaque rapport, avec sa
 // gravité d'origine. Et l'échéance force une revue, sans quoi "temporaire"
 // devient "permanent" en silence.
-func (a *App) Accepter(id, motif, par string, jours int) error {
+//
+// La décision porte sur l'analyse affichée, et donc sur les preuves que
+// l'utilisateur a sous les yeux. Une analyse plus récente en montre peut-être
+// d'autres, qu'il n'a pas vues.
+func (a *App) Accepter(id, motif, par string, jours int, analyse time.Time, alteration bool) error {
 	if a.binaire == "" {
 		return fmt.Errorf("le programme argus est introuvable sur cette machine")
 	}
 	if strings.TrimSpace(motif) == "" {
 		return fmt.Errorf("un motif est obligatoire")
 	}
-	if !a.constatConnu(id) {
-		return fmt.Errorf("aucune analyse conservée ne porte ce constat")
+	rapport := rapportDuConstat(id, analyse)
+	if rapport == "" {
+		return fmt.Errorf("l'analyse affichée ne signale pas ce constat, relancez une analyse pour décider sur ce qu'elle montre")
 	}
 
-	args := []string{"accept", id, "--reason", motif}
+	args := []string{"accept", id, "--reason", motif, "--report", rapport}
+	if alteration {
+		args = append(args, "--integrity")
+	}
 	if strings.TrimSpace(par) != "" {
 		args = append(args, "--by", par)
 	}
@@ -212,24 +220,21 @@ func (a *App) Revoquer(id string) error {
 	return err
 }
 
-// constatConnu dit si une analyse conservée, ou une décision déjà prise, porte
-// cet identifiant. La page ne peut ainsi faire assumer que ce qui a été vu.
-func (a *App) constatConnu(id string) bool {
-	if exceptions, err := a.LesExceptions(); err == nil &&
-		slices.ContainsFunc(exceptions, func(e Exception) bool { return e.ID == id }) {
-		return true
-	}
+// rapportDuConstat rend le chemin de l'analyse conservée qui a commencé à cet
+// instant, si elle porte bien ce constat. La page ne peut ainsi faire assumer que
+// ce qu'elle a montré.
+func rapportDuConstat(id string, analyse time.Time) string {
 	chemins, err := analysesConservees()
 	if err != nil {
-		return false
+		return ""
 	}
 	for _, c := range chemins {
-		if b, err := lireBulletin(c); err == nil &&
+		if b, err := lireBulletin(c); err == nil && b.Debut.Equal(analyse) &&
 			slices.ContainsFunc(b.Constats, func(f Constat) bool { return f.ID == id }) {
-			return true
+			return c
 		}
 	}
-	return false
+	return ""
 }
 
 // PrendreReference enregistre les empreintes des fichiers critiques.

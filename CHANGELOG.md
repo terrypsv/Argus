@@ -40,6 +40,18 @@ de version décrit une conséquence.
 
 ### Modifié
 
+- Une dérogation couvre les preuves examinées, et rien de plus. Accepter un
+  programme de démarrage non signé faisait taire tous ceux qui arrivaient ensuite.
+  Un élément nouveau rouvre désormais le constat et y est nommé. `argus accept`
+  lance une analyse pour retenir ces preuves, ou lit un rapport avec `--report`
+  (#108).
+- Assumer un indice d'altération demande `--integrity` et une échéance de 90 jours
+  au plus. Un identifiant qu'aucun constat ne porte est refusé (#108).
+- Une échéance illisible rendait la dérogation permanente. Elle n'est plus
+  appliquée, et l'analyse, ses rapports et `argus exceptions` le disent (#108).
+- Les dérogations déjà prises restent appliquées à tout leur identifiant. L'analyse
+  demande de les reprendre (#108).
+- `argus accept`, `unaccept` et `exceptions` parlent français (#108).
 - Un rapport remplace l'ancien en une fois. Une écriture interrompue laisse
   l'ancien rapport intact au lieu d'un fichier tronqué (#109).
 - Le rapport navigateur s'ouvre sur `argus.localhost`, pour se distinguer des

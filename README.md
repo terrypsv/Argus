@@ -302,7 +302,7 @@ sudo ./argus baseline
 sudo ./argus scan --out ./rapports
 
 # 3. Un constat est examiné et assumé plutôt que corrigé
-./argus accept BL-OFF --reason "Poste fixe, chiffrement prevu au T4" --by terry --days 90
+./argus accept MNT-NOEXEC-TMP --reason "Compilation depuis /tmp, revue au T4" --by terry --days 90 --report rapports/argus-report.json
 
 # 4. Voir ce que l'on porte
 ./argus exceptions
@@ -393,10 +393,22 @@ signale toujours la même chose. Argus permet donc d'assumer un constat, sans
 jamais le masquer.
 
 ```bash
-argus accept RUN-SUSP --reason "Figma livre son agent non signe, hash verifie" --by terry --days 90
+argus accept RUN-SUSP --integrity --reason "Figma livre son agent non signé, empreinte vérifiée" --by terry --days 90
 ```
 
-Trois garde-fous délibérés :
+La commande lance une analyse et retient les preuves que le constat porte à ce
+moment. Pour décider sur une analyse déjà faite, donnez son rapport avec
+`--report rapport.json`.
+
+Cinq garde-fous délibérés :
+
+- **Seul ce qui a été examiné est couvert.** L'exemple accepte l'agent de Figma,
+  pas `RUN-SUSP` en général. Une seconde entrée de démarrage non signée rouvre le
+  constat, et le rapport la nomme. `--whole-id` couvre l'identifiant entier, pour
+  les rares cas où c'est voulu.
+- **Un indice d'altération se porte 90 jours au plus**, et demande `--integrity`.
+  L'axe intégrité dit si quelqu'un est déjà entré, on ne l'assume pas par
+  habitude.
 
 - **La justification est obligatoire.** Sans `--reason`, la commande refuse. Une
   dérogation que personne ne peut expliquer six mois plus tard est pire que le
@@ -407,7 +419,13 @@ Trois garde-fous délibérés :
   irréprochable.
 - **L'expiration.** `--days 90` force une revue. Sans échéance, « temporaire »
   devient « permanent » en silence. Une dérogation expirée cesse de s'appliquer
-  et l'analyse le signale.
+  et l'analyse le signale, sur la sortie d'erreur et dans ses rapports. Il en va de
+  même d'une échéance illisible.
+
+Un identifiant que l'analyse ne signale pas est refusé, pour qu'une faute de
+frappe ne passe pas pour une décision. Une dérogation prise avec une version
+précédente reste appliquée à tout son identifiant, et l'analyse demande de la
+reprendre.
 
 Le fichier `argus-exceptions.json` est du JSON indenté : versionné, l'historique
 des dérogations devient relisible en revue de code.

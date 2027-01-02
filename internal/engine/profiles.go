@@ -94,6 +94,7 @@ func (p Profile) exceptions() []Exception {
 			ID:         id,
 			Reason:     fmt.Sprintf("profil %q: %s", p.Name, why),
 			AcceptedBy: "profile",
+			WholeID:    true,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
