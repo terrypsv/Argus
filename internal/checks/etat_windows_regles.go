@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -182,11 +181,12 @@ func (s systemeWindows) developper(v string) string {
 
 var (
 	// emplacementsModifiables sont écrits sans droits d'administration.
-	emplacementsModifiables = []string{`\temp\`, `\appdata\`, `\users\public\`, `\programdata\`}
+	emplacementsModifiables = []string{`\temp\`, `\users\`, `\programdata\`, `\appdata\`}
 
-	// commandesSuspectes n'ont pas d'usage courant dans une tâche planifiée.
+	// commandesSuspectes n'ont pas d'usage courant dans ce que Windows lance seul.
 	commandesSuspectes = []string{"frombase64", "iex ", "iex(", "invoke-expression",
-		"downloadstring", "downloadfile", "mshta", "certutil", "bitsadmin"}
+		"downloadstring", "downloadfile", "mshta", "certutil", "bitsadmin",
+		"javascript:", "vbscript:"}
 
 	// interpreteurs exécutent ce qu'on leur donne: leur propre signature ne dit
 	// rien du code lancé.
@@ -195,6 +195,10 @@ var (
 		"python": true, "pythonw": true, "py": true, "node": true, "msiexec": true,
 		"msbuild": true, "installutil": true, "regasm": true, "regsvcs": true,
 		"forfiles": true, "conhost": true, "bash": true, "wsl": true,
+		"explorer": true, "pcalua": true, "hh": true, "cmstp": true, "odbcconf": true,
+		"presentationhost": true, "wmic": true, "ieexec": true, "msdt": true,
+		"mavinject": true, "scriptrunner": true, "control": true, "perl": true,
+		"ruby": true, "php": true, "deno": true, "bun": true, "autoit": true,
 	}
 
 	// relais sont des DLL de Windows dont une fonction exportée lance un autre
@@ -215,7 +219,7 @@ var (
 // désigne le programme dont la signature tranche. Les deux sont vides quand
 // l'action n'appelle aucune remarque.
 func classerAction(a actionTache, s systemeWindows) (motif, aVerifier string) {
-	programme := strings.Trim(strings.TrimSpace(s.developper(a.programme)), `"`)
+	programme := normaliserChemin(strings.Trim(strings.TrimSpace(s.developper(a.programme)), `"`))
 	arguments := s.developper(a.arguments)
 	commande := strings.ToLower(programme + " " + arguments)
 	nom := strings.TrimSuffix(nomDeFichier(programme), ".exe")
@@ -235,13 +239,22 @@ func classerAction(a actionTache, s systemeWindows) (motif, aVerifier string) {
 	if containsAny(commande, "rundll32", "regsvr32") {
 		return "rundll32 ou regsvr32 lancé par un intermédiaire", ""
 	}
-	if interpreteurs[nom] {
-		if containsAny(commande, emplacementsModifiables...) {
-			return "interpréteur lancé sur un emplacement modifiable", ""
+	// python3.12 reste python.
+	if interpreteurs[nom] || interpreteurs[strings.TrimRight(nom, "0123456789.")] {
+		if containsAny(commande, "http://", "https://") {
+			return "interpréteur lancé sur une adresse", ""
 		}
-		return "", ""
+		if !modifiableWindows(commande) {
+			return "", ""
+		}
+		// La charge est jugée à la place de l'interpréteur, quand elle est seule
+		// et que l'interpréteur lui-même est à sa place.
+		if charge, seule := chargeDe(arguments); seule && !modifiableWindows(programme) {
+			return "", charge
+		}
+		return "interpréteur lancé sur un emplacement modifiable", ""
 	}
-	if containsAny(strings.ToLower(programme), emplacementsModifiables...) {
+	if modifiableWindows(programme) || strings.HasPrefix(programme, `\\`) {
 		return "", programme
 	}
 	return "", ""
@@ -312,43 +325,20 @@ func jugerTaches(sortie string, s systemeWindows, verifier func([]string) (map[s
 			"Tâches planifiées non énumérables", "Windows a rendu une liste vide ou dans une forme non reconnue.")}
 	}
 
-	type attente struct{ ligne, programme string }
-	var suspectes, signees []string
-	var attentes []attente
-	var programmes []string
+	var ls []lancement
 	for _, a := range actions {
-		motif, programme := classerAction(a, s)
-		ligne := strings.TrimSpace(a.tache + " : " + a.programme + " " + a.arguments)
-		switch {
-		case motif != "":
-			suspectes = append(suspectes, trunc(ligne, 200)+" ["+motif+"]")
-		case programme != "":
-			attentes = append(attentes, attente{trunc(ligne, 200), programme})
-			programmes = append(programmes, programme)
-		}
+		ls = append(ls, lancement{a, trunc(strings.TrimSpace(a.tache+" : "+a.programme+" "+a.arguments), 200)})
 	}
+	suspectes, signees, nonVerifiees := trierLancements(ls, s, verifier)
 
 	var res []model.Finding
-	if len(attentes) > 0 {
-		signataires, verifie := verifier(uniqueStrings(programmes))
-		if !verifie {
-			// Une panne de vérification n'est pas une absence de signature.
-			res = append(res, errFinding("TASK-UNKNOWN", "persistence",
-				"Signature des tâches planifiées non vérifiable",
-				fmt.Sprintf("%d programme(s) lancé(s) depuis un emplacement modifiable n'ont pas pu être vérifiés.", len(attentes))))
-		} else {
-			for _, a := range attentes {
-				if editeur, signe := signataires[strings.ToLower(a.programme)]; signe {
-					signees = append(signees, a.ligne+" [signé : "+editeur+"]")
-				} else {
-					suspectes = append(suspectes, a.ligne+" [programme non signé ou introuvable, en emplacement modifiable]")
-				}
-			}
-		}
+	if nonVerifiees > 0 {
+		res = append(res, errFinding("TASK-UNKNOWN", "persistence",
+			"Signature des tâches planifiées non vérifiable",
+			fmt.Sprintf("%d programme(s) lancé(s) depuis un emplacement modifiable n'ont pas pu être vérifiés.", nonVerifiees)))
 	}
 
 	if len(suspectes) > 0 {
-		sort.Strings(suspectes)
 		res = append(res, fail("TASK-SUSP", "persistence",
 			"Action(s) de tâche planifiée suspecte(s)", model.SevHigh,
 			"Les tâches planifiées sont un moyen de persistance courant et tenace.",
@@ -356,7 +346,6 @@ func jugerTaches(sortie string, s systemeWindows, verifier func([]string) (map[s
 			capEvidence(suspectes)...))
 	}
 	if len(signees) > 0 {
-		sort.Strings(signees)
 		res = append(res, info("TASK-SIGNED", "persistence",
 			fmt.Sprintf("%d tâche(s) planifiée(s) signée(s) en emplacement modifiable", len(signees)),
 			"Programmes d'éditeurs identifiés, installés pour un utilisateur. À examiner si l'un vous est inconnu.",
