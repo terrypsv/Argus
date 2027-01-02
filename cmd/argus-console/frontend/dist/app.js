@@ -185,8 +185,31 @@ function boutons(){
     ${opts.length ? html`<div class="reglages">${opts}</div>` : ""}`;
 }
 
-function vueAnalyse(){
+const etapeEnClair = () => progression.etape
+  ? html`Argus examine <em>${progression.etape}</em>`
+  : "Préparation";
+
+function dureeEnClair(){
   const s = progression.secondes || 0;
+  return `${s} SECONDE${s > 1 ? "S" : ""}`;
+}
+
+// avancer met a jour l'etape et la duree, et rien d'autre. Redessiner l'ecran
+// deux fois par seconde remplacait le bouton d'arret entre l'appui et le
+// relachement de la souris: le clic se perdait et l'analyse allait au bout. Sur
+// les autres ecrans, un motif en cours de saisie disparaissait.
+function avancer(p){
+  progression = p;
+  if (!analyseEnCours) return;
+  if (document.getElementById("etape")){
+    poser("etape", etapeEnClair());
+    poser("chrono", dureeEnClair());
+  }
+  const pastille = document.querySelector(".pastille");
+  if (pastille) pastille.title = `Analyse en cours - ${progression.etape || "préparation"}`;
+}
+
+function vueAnalyse(){
   // Le texte dépend du mode, parce que les deux situations n'ont rien à voir.
   // Avec élévation, l'utilisateur attend peut-être une fenêtre d'autorisation;
   // sans, il doit savoir ce qu'il ne verra pas dans le résultat.
@@ -198,13 +221,12 @@ function vueAnalyse(){
        machine. Il ne modifie rien.</p>
     <div class="encours">
       <h3>En cours d'examen</h3>
-      <div class="etape">${progression.etape
-        ? html`Argus examine <em>${progression.etape}</em>`
-        : "Préparation"}</div>
+      <div class="etape" id="etape">${etapeEnClair()}</div>
       <div class="pouls"><i></i></div>
-      <div class="chrono">${s} SECONDE${s > 1 ? "S" : ""}</div>
+      <div class="chrono" id="chrono">${dureeEnClair()}</div>
       <p style="margin-top:16px">${explication}</p>
       <div class="actions"><button class="btn" id="annuler">ARRÊTER L'ANALYSE</button></div>
+      <p class="chrono" id="arret" style="margin-top:10px;letter-spacing:0;text-transform:none;font-size:10.5px"></p>
       ${eleveEffectif ? html`<p class="chrono" style="margin-top:10px;letter-spacing:0;
          text-transform:none;font-size:10.5px">Windows redemandera votre autorisation:
          arrêter un programme administrateur exige les mêmes droits que le lancer.</p>` : ""}
@@ -913,6 +935,14 @@ async function lancer(){
   dessiner();
 }
 
+// arreter dit si l'arret a ete refuse. L'analyse va alors au bout, et l'ecran ne
+// doit pas laisser croire le contraire.
+async function arreter(){
+  const note = document.getElementById("arret");
+  try { await go()?.Annuler(); }
+  catch (e) { if (note) note.textContent = String(e) + ". L'analyse continue, son résultat sera gardé."; }
+}
+
 async function validerAcceptation(id){
   const motif = document.getElementById("motif")?.value?.trim() || "";
   const par = document.getElementById("par")?.value?.trim() || "";
@@ -1074,7 +1104,7 @@ document.getElementById("nav").addEventListener("click", e => {
 
 document.getElementById("vue").addEventListener("click", async e => {
   if (e.target.closest("#lancer")) { lancer(); return; }
-  if (e.target.closest("#annuler")) { go()?.Annuler(); return; }
+  if (e.target.closest("#annuler")){ await arreter(); return; }
 
   const prolonger = e.target.closest("[data-prolonger]");
   if (prolonger){ prolongationOuverte = prolonger.dataset.prolonger; dessiner(); return; }
@@ -1210,10 +1240,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     // Le backend pousse l'avancement plutot que l'interface ne l'interroge:
     // une analyse qui dure passe ainsi son etape en cours sans qu'on ait a
     // choisir un rythme d'interrogation, toujours soit trop lent soit inutile.
-    window.runtime?.EventsOn("progression", p => {
-      progression = p;
-      if (analyseEnCours) dessiner();
-    });
+    window.runtime?.EventsOn("progression", avancer);
     dessiner();
   }, 30);
   dessiner();

@@ -26,11 +26,23 @@ func ownsConsole() bool {
 	return r == 1
 }
 
+// lanceCache dit si le programme qui nous a lancés a demandé une fenêtre cachée.
+// C'est le cas de la console de bureau pour une analyse élevée. Nous sommes alors
+// seuls dans notre console, comme après un double-clic, mais personne ne peut
+// voir la question ni y répondre, et l'analyse ne se terminerait jamais.
+func lanceCache() bool {
+	var info syscall.StartupInfo
+	if err := syscall.GetStartupInfo(&info); err != nil {
+		return false
+	}
+	return info.Flags&syscall.STARTF_USESHOWWINDOW != 0 && info.ShowWindow == syscall.SW_HIDE
+}
+
 // pauseIfLaunchedFromExplorer keeps the window open long enough to read the
 // report. It is deliberately silent when a terminal or a CI job is driving us:
 // a scanner that blocks waiting for a keypress inside a pipeline is broken.
 func pauseIfLaunchedFromExplorer() {
-	if !ownsConsole() {
+	if !ownsConsole() || lanceCache() {
 		return
 	}
 	fmt.Fprint(os.Stderr, "\nAppuyez sur Entree pour fermer cette fenetre...")

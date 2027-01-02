@@ -37,6 +37,14 @@ de version décrit une conséquence.
   appartient (#109).
 - La console ne reprend plus rien de `ProgramData`, où tout compte pouvait
   déposer une fausse référence ou de fausses dérogations (#109).
+- La console élève `argus.exe` directement. Elle écrivait un fichier de commandes
+  dans le dossier temporaire puis l'élevait, et un programme sans droits pouvait
+  le réécrire entre les deux. La demande d'autorisation nomme désormais Argus
+  (#111).
+- Seul l'Argus installé dans Program Files, et dont l'empreinte correspond au
+  manifeste de l'installeur, reçoit les droits d'administration. Un Argus installé
+  ailleurs analyse encore, sans ces droits. Cela vaut aussi pour la tâche
+  planifiée (#111).
 
 ### Modifié
 
@@ -64,6 +72,17 @@ de version décrit une conséquence.
 
 ### Corrigé
 
+- Refuser l'arrêt d'une analyse administrateur figeait l'écran, puis jetait le
+  résultat. L'analyse va maintenant au bout, son résultat est gardé et l'écran le
+  dit (#111).
+- L'analyse planifiée ne reçoit plus les droits d'administration quand Argus est
+  installé hors de Program Files (#111).
+- Le bouton d'arrêt d'une analyse ne répondait pas à chaque clic, et un motif en
+  cours de saisie pouvait disparaître. L'écran n'est plus redessiné à chaque
+  étape (#111).
+- À la fin de l'installation, la console s'ouvrait invisible et en
+  administrateur, et empêchait ensuite de l'ouvrir normalement. Elle s'ouvre
+  désormais avec les droits de l'utilisateur (#111).
 - Un démarrage qui passe par PowerShell, `rundll32`, `sh` ou un autre programme du
   système était jugé sur la signature de celui-ci, donc blanchi. C'est maintenant
   le fichier réellement exécuté qui est jugé, et il est nommé. Une commande

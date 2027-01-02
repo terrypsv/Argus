@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,13 +16,26 @@ import (
 
 // localiserArgus trouve la ligne de commande sur cette machine.
 //
-// Trois endroits, dans cet ordre: à côté de la console, ce qui est le cas après
-// une installation normale; dans le PATH, que l'installeur configure; puis le
-// répertoire courant, qui sert pendant le développement.
+// D'abord à côté de la console, ce qui est le cas après une installation
+// normale, puis dans le PATH, que l'installeur configure. L'ordre compte.
+// Chercher d'abord dans le PATH reviendrait à lancer une version d'Argus
+// différente de celle installée avec la console. Le répertoire courant n'est
+// jamais consulté, il dépend de celui qui lance la console.
 //
-// L'ordre compte. Chercher d'abord dans le PATH reviendrait à lancer une
-// version d'Argus différente de celle installée avec la console.
+// Une console déjà élevée, comme celle de la tâche planifiée, donne ses droits à
+// ce qu'elle lance. Elle n'accepte donc que la copie installée et vérifiée.
 func localiserArgus() (string, error) {
+	chemin, err := chercherArgus()
+	if err == nil && consoleElevee() {
+		chemin, err = verifierInstallation(chemin)
+	}
+	if err != nil {
+		return "", err
+	}
+	return chemin, nil
+}
+
+func chercherArgus() (string, error) {
 	nom := "argus"
 	if estWindows() {
 		nom = "argus.exe"
@@ -34,9 +48,6 @@ func localiserArgus() (string, error) {
 	}
 	if chemin, err := exec.LookPath(nom); err == nil {
 		return chemin, nil
-	}
-	if fichierExiste(nom) {
-		return filepath.Abs(nom)
 	}
 	return "", fmt.Errorf("le programme %s est introuvable, ni à côté de la console ni dans le PATH", nom)
 }
@@ -59,6 +70,11 @@ type Analyse struct {
 	sortie    string
 	processus *exec.Cmd // renseigné seulement sans élévation
 	pidEleve  uint32    // renseigné seulement avec élévation
+
+	// arret est tenu pendant une demande d'arrêt élevée. La poignée du processus
+	// reste ouverte jusque-là, sans quoi Windows pourrait donner son numéro à un
+	// autre programme, qui serait arrêté à sa place.
+	arret sync.Mutex
 }
 
 func (a *Analyse) etat() (bool, string, int) {
@@ -87,19 +103,39 @@ func (a *Analyse) noter(etape string) {
 // L'alternative aurait été de cesser d'attendre en laissant l'analyse finir
 // dans son coin. Cela aurait eu l'air de marcher, alors que la machine aurait
 // continué d'être parcourue: "arrêter" doit arrêter.
-func (a *Analyse) annuler() {
+//
+// Si Windows refuse, l'analyse continue et son rapport sera gardé: la jeter
+// ferait perdre un résultat que personne n'a réussi à arrêter.
+func (a *Analyse) annuler() error {
 	a.mu.Lock()
 	a.annulee = true
 	p := a.processus
-	pid := a.pidEleve
 	a.mu.Unlock()
 
 	if p != nil && p.Process != nil {
 		_ = p.Process.Kill()
 	}
-	if pid != 0 {
-		_ = arreterProcessusEleve(pid)
+	return a.arreterEleve(arreterProcessusEleve)
+}
+
+// arreterEleve demande l'arrêt de l'analyse élevée, si elle a déjà démarré. Sinon
+// analyseElevee le demande dès qu'elle en connaît le numéro.
+func (a *Analyse) arreterEleve(arreter func(uint32) error) error {
+	a.arret.Lock()
+	defer a.arret.Unlock()
+	a.mu.Lock()
+	pid := a.pidEleve
+	a.mu.Unlock()
+	if pid == 0 {
+		return nil
 	}
+	if err := arreter(pid); err != nil {
+		a.mu.Lock()
+		a.annulee = false
+		a.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (a *Analyse) estAnnulee() bool {
@@ -161,10 +197,8 @@ func nomLisible(interne string) string {
 // lancerAnalyse exécute une analyse et renvoie le chemin du rapport produit.
 //
 // La progression est lue au fil de l'eau. Sans élévation, elle arrive par la
-// sortie d'erreur du processus; avec élévation, celui-ci est un processus
-// séparé dont on ne peut rien lire, alors il écrit dans un fichier que l'on
-// suit. Le détour par un fichier de commandes sert uniquement à cela: c'est le
-// seul moyen de rediriger la sortie d'un programme lancé en administrateur.
+// sortie d'erreur du processus. Avec élévation, celui-ci est un processus séparé
+// dont on ne peut rien lire, et il écrit dans un tube que la console a créé.
 func lancerAnalyse(binaire string, opt OptionsAnalyse, suivi *Analyse) (string, error) {
 	dossier, err := dossierAnalyses()
 	if err != nil {
@@ -237,12 +271,7 @@ func analyseOrdinaire(binaire string, args []string, suivi *Analyse) error {
 	suivi.processus = cmd
 	suivi.mu.Unlock()
 
-	lecteur := bufio.NewScanner(flux)
-	for lecteur.Scan() {
-		if nom := extraireEtape(lecteur.Text()); nom != "" {
-			suivi.noter(nomLisible(nom))
-		}
-	}
+	lireLignes(flux, suivi.noterLigne)
 	var sortie *exec.ExitError
 	if err := cmd.Wait(); errors.As(err, &sortie) {
 		return jugerCode(sortie.ExitCode())
@@ -268,6 +297,21 @@ func jugerCode(code int) error {
 		return fmt.Errorf("argus n'a pas pu aller au bout, son résultat n'a peut-être pas pu être écrit")
 	}
 	return fmt.Errorf("argus s'est arrêté de façon anormale (code %d)", code)
+}
+
+// lireLignes passe chaque ligne d'un flux à recevoir, jusqu'à sa fin.
+func lireLignes(flux io.Reader, recevoir func(string)) {
+	lecteur := bufio.NewScanner(flux)
+	for lecteur.Scan() {
+		recevoir(lecteur.Text())
+	}
+}
+
+// noterLigne retient l'étape que porte une ligne de progression, s'il y en a une.
+func (a *Analyse) noterLigne(ligne string) {
+	if nom := extraireEtape(ligne); nom != "" {
+		a.noter(nomLisible(nom))
+	}
 }
 
 // extraireEtape reconnaît une ligne de progression.
