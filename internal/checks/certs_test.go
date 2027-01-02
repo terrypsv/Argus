@@ -103,6 +103,10 @@ func TestRootStoreFindingsDeduplicatesByFingerprint(t *testing.T) {
 	if inv == nil || len(inv.Evidence) != 1 {
 		t.Fatalf("inventory should hold a single entry, got %v", inv)
 	}
+	// La copie livrée par le paquet ne doit pas masquer l'ajout.
+	if findByID(findings, "CERT-LOCAL") == nil {
+		t.Error("une racine ajoutée puis recopiée dans le paquet reste une racine ajoutée")
+	}
 }
 
 // An unreadable store must not read as an empty one: a machine with no trust

@@ -27,7 +27,7 @@ import (
 func localiserArgus() (string, error) {
 	chemin, err := chercherArgus()
 	if err == nil && consoleElevee() {
-		err = verifierInstallation(chemin)
+		chemin, err = verifierInstallation(chemin)
 	}
 	if err != nil {
 		return "", err
@@ -70,6 +70,11 @@ type Analyse struct {
 	sortie    string
 	processus *exec.Cmd // renseigné seulement sans élévation
 	pidEleve  uint32    // renseigné seulement avec élévation
+
+	// arret est tenu pendant une demande d'arrêt élevée. La poignée du processus
+	// reste ouverte jusque-là, sans quoi Windows pourrait donner son numéro à un
+	// autre programme, qui serait arrêté à sa place.
+	arret sync.Mutex
 }
 
 func (a *Analyse) etat() (bool, string, int) {
@@ -98,19 +103,39 @@ func (a *Analyse) noter(etape string) {
 // L'alternative aurait été de cesser d'attendre en laissant l'analyse finir
 // dans son coin. Cela aurait eu l'air de marcher, alors que la machine aurait
 // continué d'être parcourue: "arrêter" doit arrêter.
-func (a *Analyse) annuler() {
+//
+// Si Windows refuse, l'analyse continue et son rapport sera gardé: la jeter
+// ferait perdre un résultat que personne n'a réussi à arrêter.
+func (a *Analyse) annuler() error {
 	a.mu.Lock()
 	a.annulee = true
 	p := a.processus
-	pid := a.pidEleve
 	a.mu.Unlock()
 
 	if p != nil && p.Process != nil {
 		_ = p.Process.Kill()
 	}
-	if pid != 0 {
-		_ = arreterProcessusEleve(pid)
+	return a.arreterEleve(arreterProcessusEleve)
+}
+
+// arreterEleve demande l'arrêt de l'analyse élevée, si elle a déjà démarré. Sinon
+// analyseElevee le demande dès qu'elle en connaît le numéro.
+func (a *Analyse) arreterEleve(arreter func(uint32) error) error {
+	a.arret.Lock()
+	defer a.arret.Unlock()
+	a.mu.Lock()
+	pid := a.pidEleve
+	a.mu.Unlock()
+	if pid == 0 {
+		return nil
 	}
+	if err := arreter(pid); err != nil {
+		a.mu.Lock()
+		a.annulee = false
+		a.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (a *Analyse) estAnnulee() bool {

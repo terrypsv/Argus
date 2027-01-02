@@ -132,13 +132,18 @@ func runScan() int {
 		runner.Context().Log = nil
 	}
 	if *progression != "" {
-		canal, err := ouvrirProgression(*progression)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+		if !formeJeton.MatchString(*progression) {
+			fmt.Fprintln(os.Stderr, "--progression est réservée à la console Argus")
 			return codeUsage
 		}
-		defer canal.Close()
-		runner.Context().Log = suiviVers(canal)
+		// L'avancement n'est qu'un affichage. Un canal pris par un autre
+		// programme ne doit pas empêcher l'analyse.
+		if canal, err := ouvrirProgression(*progression); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		} else {
+			defer canal.Close()
+			runner.Context().Log = suiviVers(canal)
+		}
 	}
 	rep := runner.Run()
 	checks.Terminer()

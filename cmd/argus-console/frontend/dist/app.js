@@ -226,6 +226,7 @@ function vueAnalyse(){
       <div class="chrono" id="chrono">${dureeEnClair()}</div>
       <p style="margin-top:16px">${explication}</p>
       <div class="actions"><button class="btn" id="annuler">ARRÊTER L'ANALYSE</button></div>
+      <p class="chrono" id="arret" style="margin-top:10px;letter-spacing:0;text-transform:none;font-size:10.5px"></p>
       ${eleveEffectif ? html`<p class="chrono" style="margin-top:10px;letter-spacing:0;
          text-transform:none;font-size:10.5px">Windows redemandera votre autorisation:
          arrêter un programme administrateur exige les mêmes droits que le lancer.</p>` : ""}
@@ -934,6 +935,14 @@ async function lancer(){
   dessiner();
 }
 
+// arreter dit si l'arret a ete refuse. L'analyse va alors au bout, et l'ecran ne
+// doit pas laisser croire le contraire.
+async function arreter(){
+  const note = document.getElementById("arret");
+  try { await go()?.Annuler(); }
+  catch (e) { if (note) note.textContent = String(e) + ". L'analyse continue, son résultat sera gardé."; }
+}
+
 async function validerAcceptation(id){
   const motif = document.getElementById("motif")?.value?.trim() || "";
   const par = document.getElementById("par")?.value?.trim() || "";
@@ -1095,7 +1104,7 @@ document.getElementById("nav").addEventListener("click", e => {
 
 document.getElementById("vue").addEventListener("click", async e => {
   if (e.target.closest("#lancer")) { lancer(); return; }
-  if (e.target.closest("#annuler")) { go()?.Annuler(); return; }
+  if (e.target.closest("#annuler")){ await arreter(); return; }
 
   const prolonger = e.target.closest("[data-prolonger]");
   if (prolonger){ prolongationOuverte = prolonger.dataset.prolonger; dessiner(); return; }

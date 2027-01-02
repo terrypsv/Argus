@@ -3,7 +3,8 @@
 package checks
 
 import (
-	"strings"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/terrypsv/Argus/internal/engine"
@@ -24,40 +25,76 @@ func certStoreCheck(ctx *engine.Context) []model.Finding {
 			"La commande security est indisponible, les trousseaux n'ont donc pas été lus.")}
 	}
 
-	var all []certInfo
-	for _, k := range []struct {
-		path  string
-		local bool
-	}{
-		{appleRootKeychain, false},
-		{systemKeychain, true},
-	} {
-		out, err := runCmd(30*time.Second, "security", "find-certificate", "-a", "-p", k.path)
-		if err != nil && strings.TrimSpace(out) == "" {
+	apple := lireTrousseau(appleRootKeychain)
+	// Sans chemin, security parcourt les trousseaux du compte et celui du système.
+	trousseaux := append(lireTrousseau(systemKeychain), lireTrousseau("")...)
+
+	var findings []model.Finding
+	reglages := map[string][]reglageConfiance{}
+	for _, d := range []struct {
+		nom     string
+		options []string
+	}{{"", []string{"-d"}}, {domaineCompte, nil}} {
+		lus, err := exporterReglages(d.options...)
+		if err != nil {
+			portee := "de la machine"
+			if d.nom != "" {
+				portee = "du compte"
+			}
+			findings = append(findings, errFinding("CERT-TRUST-READ", "certificates",
+				"Réglages de confiance "+portee+" illisibles",
+				"Une racine ajoutée par ces réglages ne serait pas signalée. "+err.Error()))
 			continue
 		}
-		all = append(all, parsePEMCerts(out, k.local)...)
+		reglages[d.nom] = lus
+	}
+	if os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" {
+		findings = append(findings, nonEvalue("CERT-TRUST-USER", "certificates",
+			"Réglages de confiance du compte non lus",
+			"Sous sudo, macOS donne les réglages de root et non ceux du compte. Une analyse sans sudo les lit."))
 	}
 
-	findings := rootStoreFindings(all, "ancres Apple et trousseau système")
+	racines, autres := racinesMac(apple, trousseaux, reglages)
+	findings = append(rootStoreFindings(racines, "ancres Apple et réglages de confiance"), findings...)
 
-	// An administrator trust override changes whether a certificate is trusted
-	// without changing which certificates are present, so it is invisible to
-	// the inventory above and has to be read separately.
-	if out, err := runCmd(20*time.Second, "security", "dump-trust-settings", "-d"); err == nil {
-		if !strings.Contains(out, "No Trust Settings were found") && strings.TrimSpace(out) != "" {
-			var lines []string
-			for _, l := range strings.Split(out, "\n") {
-				if l = strings.TrimSpace(l); l != "" {
-					lines = append(lines, trunc(l, 120))
-				}
-			}
-			findings = append(findings, info("CERT-TRUSTOVERRIDE", "certificates",
-				"Des remplacements de confiance administrateur sont configurés",
-				"Quelqu'un a modifié la décision de confiance pour un ou plusieurs certificats de cette machine. Cela peut accorder une confiance que l'éditeur n'accordait pas, ou retirer celle qu'il accordait.",
-				capEvidence(lines)...))
-		}
+	// Une décision de confiance peut aussi retirer ce qu'Apple accordait. Elle ne
+	// change pas la liste des racines, donc elle se lit à part.
+	if len(autres) > 0 {
+		findings = append(findings, info("CERT-TRUSTOVERRIDE", "certificates",
+			"Des décisions de confiance ont été modifiées",
+			"Quelqu'un a modifié la décision de confiance pour un ou plusieurs certificats de cette machine. Cela peut accorder une confiance que l'éditeur n'accordait pas, ou retirer celle qu'il accordait.",
+			capEvidence(autres)...))
 	}
-
 	return findings
+}
+
+func lireTrousseau(chemin string) []certInfo {
+	args := []string{"find-certificate", "-a", "-p"}
+	if chemin != "" {
+		args = append(args, chemin)
+	}
+	// Une erreur accompagne parfois une lecture partielle: ce qui est lu sert.
+	out, _ := runCmd(30*time.Second, "security", args...)
+	return parsePEMCerts(out, false)
+}
+
+// exporterReglages lit un domaine de réglages. security n'écrit que dans un
+// fichier, posé ici dans un dossier que seul ce compte peut ouvrir.
+func exporterReglages(options ...string) ([]reglageConfiance, error) {
+	dossier, err := os.MkdirTemp("", "argus-confiance-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dossier)
+	chemin := filepath.Join(dossier, "reglages.plist")
+	args := append([]string{"trust-settings-export"}, options...)
+	if _, err := runCmd(20*time.Second, "security", append(args, chemin)...); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenInRoot(dossier, filepath.Base(chemin))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return lireReglagesConfiance(f)
 }

@@ -36,7 +36,7 @@ func TestVerifierDans(t *testing.T) {
 	racine := t.TempDir()
 	protege := filepath.Join(racine, "Programmes")
 
-	if err := verifierDans(poser(t, filepath.Join(protege, "Argus"), "argus", juste), protege); err != nil {
+	if _, err := verifierDans(poser(t, filepath.Join(protege, "Argus"), "argus", juste), protege); err != nil {
 		t.Errorf("installation saine refusée: %v", err)
 	}
 	for nom, exe := range map[string]string{
@@ -46,7 +46,7 @@ func TestVerifierDans(t *testing.T) {
 		"sans manifeste":        poser(t, filepath.Join(protege, "Nu"), "argus", ""),
 		"absent":                filepath.Join(protege, "Absent", "argus.exe"),
 	} {
-		if verifierDans(exe, protege) == nil {
+		if _, err := verifierDans(exe, protege); err == nil {
 			t.Errorf("%s: accepté", nom)
 		}
 	}

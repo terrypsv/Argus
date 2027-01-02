@@ -61,50 +61,53 @@ func programFiles() (string, error) {
 // Hors du dossier des programmes, n'importe quel logiciel de l'utilisateur peut
 // remplacer argus.exe, et obtiendrait les droits à sa place. L'empreinte du
 // manifeste repère en plus un fichier abîmé ou changé depuis.
-func verifierInstallation(binaire string) error {
+//
+// Elle rend le chemin réel, seul à lancer ensuite. Celui qu'on lui donne peut
+// être un lien de l'utilisateur, et viser autre chose après la vérification.
+func verifierInstallation(binaire string) (string, error) {
 	protege, err := programFiles()
 	if err != nil {
-		return fmt.Errorf("dossier des programmes illisible: %w", err)
+		return "", fmt.Errorf("dossier des programmes illisible: %w", err)
 	}
 	return verifierDans(binaire, protege)
 }
 
-func verifierDans(binaire, protege string) error {
+func verifierDans(binaire, protege string) (string, error) {
 	reel, err := filepath.EvalSymlinks(binaire)
 	if err != nil {
-		return err
+		return "", err
 	}
 	base, err := filepath.EvalSymlinks(protege)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !strings.HasPrefix(strings.ToLower(reel), strings.ToLower(base)+`\`) {
-		return fmt.Errorf("cet Argus n'est pas installé dans %s, il ne peut pas recevoir les droits d'administration. Installez-le avec l'installeur, ou analysez sans ces droits", base)
+		return "", fmt.Errorf("cet Argus n'est pas installé dans %s, il ne peut pas recevoir les droits d'administration. Installez-le avec l'installeur, ou analysez sans ces droits", base)
 	}
 
 	brut, err := os.ReadFile(filepath.Join(filepath.Dir(reel), "integrite.json"))
 	if err != nil {
-		return fmt.Errorf("le manifeste d'installation est illisible, réparez Argus avec l'installeur: %w", err)
+		return "", fmt.Errorf("le manifeste d'installation est illisible, réparez Argus avec l'installeur: %w", err)
 	}
 	var m struct {
 		Fichiers map[string]string `json:"fichiers"`
 	}
 	if err := json.Unmarshal(brut, &m); err != nil {
-		return fmt.Errorf("le manifeste d'installation est illisible, réparez Argus avec l'installeur: %w", err)
+		return "", fmt.Errorf("le manifeste d'installation est illisible, réparez Argus avec l'installeur: %w", err)
 	}
 	f, err := os.Open(reel)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer f.Close()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return err
+		return "", err
 	}
 	if attendue := m.Fichiers["argus.exe"]; attendue == "" || attendue != hex.EncodeToString(h.Sum(nil)) {
-		return fmt.Errorf("argus.exe a changé depuis son installation, il n'est pas lancé. Réparez Argus avec l'installeur")
+		return "", fmt.Errorf("argus.exe a changé depuis son installation, il n'est pas lancé. Réparez Argus avec l'installeur")
 	}
-	return nil
+	return reel, nil
 }
 
 // consoleElevee dit si la console a déjà les droits d'administration, comme dans

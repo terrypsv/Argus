@@ -129,19 +129,31 @@ func RepertoireReel() string {
 // ecrivable par l'utilisateur peut etre remplace par n'importe quel programme
 // s'executant en son nom. Tout ce qui tape "argus" executerait alors autre
 // chose. On laisse le choix, mais on le dit.
+//
+// La regle est celle de la console, qui n'eleve qu'un Argus range dans Program
+// Files. Le dossier est demande a Windows, une variable d'environnement pouvant
+// etre redefinie par l'utilisateur.
 func EstProtege(dir string) bool {
-	clean := strings.ToLower(filepath.Clean(dir))
-	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
-		base := os.Getenv(env)
-		if base == "" {
-			continue
-		}
-		base = strings.ToLower(filepath.Clean(base)) + string(filepath.Separator)
-		if strings.HasPrefix(clean, base) {
-			return true
-		}
+	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	if err != nil {
+		return false
 	}
-	return false
+	return sousDossier(dir, base)
+}
+
+func sousDossier(dir, base string) bool {
+	return strings.HasPrefix(strings.ToLower(filepath.Clean(dir)),
+		strings.ToLower(filepath.Clean(base))+string(filepath.Separator))
+}
+
+// niveauTache est celui de l'analyse periodique. Hors d'un dossier protege,
+// n'importe quel programme de l'utilisateur pourrait remplacer la console et
+// recevoir les droits d'administration a la prochaine execution.
+func niveauTache(cheminConsole string) string {
+	if EstProtege(cheminConsole) {
+		return "HIGHEST"
+	}
+	return "LIMITED"
 }
 
 // EstAdministrateur indique si le processus dispose des droits necessaires.
@@ -445,7 +457,7 @@ func Desinstaller(effacerDonnees bool, avance func(string)) error {
 // celui-ci ne voit ni les profils de navigateur, ni le repertoire personnel, et
 // la moitie des controles reviendraient vides. Le niveau le plus eleve
 // disponible est demande, ce qui evite une demande d'autorisation a chaque
-// execution.
+// execution, sauf si la console n'est pas a l'abri, voir niveauTache.
 func PlanifierTache(cheminConsole, frequence string) error {
 	u, err := user.Current()
 	if err != nil {
@@ -457,7 +469,7 @@ func PlanifierTache(cheminConsole, frequence string) error {
 		"/TN", TacheName,
 		"/TR", `"` + cheminConsole + `" --tache`,
 		"/RU", u.Username,
-		"/RL", "HIGHEST",
+		"/RL", niveauTache(cheminConsole),
 		"/IT", // seulement quand la session est ouverte: evite un mot de passe
 		"/ST", "09:00",
 	}

@@ -14,9 +14,6 @@ import (
 // SECURITY_SQOS_PRESENT sans niveau vaut SECURITY_ANONYMOUS. Sans lui, celui qui
 // tient le tube pourrait emprunter l'identité d'une analyse administrateur.
 func ouvrirProgression(jeton string) (io.WriteCloser, error) {
-	if !formeJeton.MatchString(jeton) {
-		return nil, fmt.Errorf("--progression est réservée à la console Argus")
-	}
 	const securitySQOSPresent = 0x00100000
 	nom, err := syscall.UTF16PtrFromString(`\\.\pipe\argus-` + jeton)
 	if err != nil {

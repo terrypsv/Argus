@@ -21,7 +21,7 @@ func analyseElevee(binaire string, args []string, suivi *Analyse) error {
 
 func consoleElevee() bool { return false }
 
-func verifierInstallation(string) error { return nil }
+func verifierInstallation(binaire string) (string, error) { return binaire, nil }
 
 func arreterProcessusEleve(pid uint32) error { return nil }
 

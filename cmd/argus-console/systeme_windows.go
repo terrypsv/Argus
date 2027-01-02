@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -50,7 +51,6 @@ const (
 	masqueGarderProcessus = 0x00000040 // SEE_MASK_NOCLOSEPROCESS
 	masqueSansAsync       = 0x00000100 // SEE_MASK_NOASYNC
 	fenetreMasquee        = 0          // SW_HIDE
-	attenteCourte         = 200        // millisecondes
 )
 
 type infoExecution struct {
@@ -78,7 +78,8 @@ type infoExecution struct {
 // commandes dans le dossier temporaire puis l'élevait: tout programme de
 // l'utilisateur pouvait le réécrire entre les deux et recevoir les droits.
 func analyseElevee(binaire string, args []string, suivi *Analyse) error {
-	if err := verifierInstallation(binaire); err != nil {
+	binaire, err := verifierInstallation(binaire)
+	if err != nil {
 		return err
 	}
 	canal, err := creerTube()
@@ -92,33 +93,46 @@ func analyseElevee(binaire string, args []string, suivi *Analyse) error {
 	}()
 	defer func() {
 		canal.liberer()
-		<-fini
+		// Un autre programme du compte peut s'être relié au tube et le garder.
+		// Il n'y gagne rien, et ne doit pas non plus retenir la console.
+		select {
+		case <-fini:
+		case <-time.After(2 * time.Second):
+		}
 	}()
 
 	poignee, err := executerEleve(binaire, append(args, "--progression", canal.jeton)...)
 	if err != nil {
 		return err
 	}
-	defer syscall.CloseHandle(poignee)
+	defer func() {
+		suivi.arret.Lock()
+		defer suivi.arret.Unlock()
+		suivi.mu.Lock()
+		suivi.pidEleve = 0
+		suivi.mu.Unlock()
+		syscall.CloseHandle(poignee)
+	}()
 
 	// L'identifiant du processus est retenu pour pouvoir l'arrêter. Sans lui,
 	// "abandonner" ne ferait que cesser d'attendre pendant que la machine
 	// continue d'être parcourue.
 	suivi.mu.Lock()
 	suivi.pidEleve = identifiantProcessus(poignee)
+	dejaAbandonnee := suivi.annulee
 	suivi.mu.Unlock()
-
-	for {
-		if r, _ := syscall.WaitForSingleObject(poignee, attenteCourte); r != syscall.WAIT_TIMEOUT {
-			return jugerProcessus(poignee)
-		}
-		if suivi.estAnnulee() {
-			// Un programme ordinaire n'a pas le droit d'arrêter un programme
-			// administrateur, annuler l'a demandé à Windows. S'il a été refusé, on
-			// cesse d'attendre, et l'appelant supprime le rapport.
-			return nil
-		}
+	if dejaAbandonnee {
+		// L'arrêt a été demandé pendant que Windows attendait l'autorisation de
+		// démarrer. Un refus laisse l'analyse aller au bout.
+		_ = suivi.arreterEleve(arreterProcessusEleve)
 	}
+
+	// On attend la fin réelle, même après une demande d'arrêt: c'est elle qui dit
+	// si la machine est encore parcourue.
+	if _, err := syscall.WaitForSingleObject(poignee, syscall.INFINITE); err != nil {
+		return err
+	}
+	return jugerProcessus(poignee)
 }
 
 // jugerProcessus lit le code de sortie d'un processus terminé.
@@ -218,8 +232,14 @@ func arreterProcessusEleve(pid uint32) error {
 		return fmt.Errorf("l'arrêt de l'analyse n'a pas abouti: %w", err)
 	}
 	defer syscall.CloseHandle(poignee)
-	_, err = syscall.WaitForSingleObject(poignee, 5000)
-	return err
+	if r, err := syscall.WaitForSingleObject(poignee, 10000); err != nil || r == syscall.WAIT_TIMEOUT {
+		return fmt.Errorf("l'arrêt de l'analyse n'a pas abouti")
+	}
+	var code uint32
+	if err := syscall.GetExitCodeProcess(poignee, &code); err != nil || code != 0 {
+		return fmt.Errorf("l'arrêt de l'analyse n'a pas abouti (code %d)", code)
+	}
+	return nil
 }
 
 // ouvrirCible demande au shell d'ouvrir une adresse, une console ou un
@@ -275,7 +295,8 @@ func lancerProgramme(chemin string, args ...string) error {
 // sans ces droits en omettrait une partie, et l'omission ne se verrait pas:
 // les fichiers absents de la référence ne sont simplement jamais comparés.
 func prendreReferenceElevee(binaire, reference string) error {
-	if err := verifierInstallation(binaire); err != nil {
+	binaire, err := verifierInstallation(binaire)
+	if err != nil {
 		return err
 	}
 	poignee, err := executerEleve(binaire, "baseline", "--baseline", reference)

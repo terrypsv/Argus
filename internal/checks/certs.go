@@ -2,7 +2,10 @@ package checks
 
 import (
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
 	"fmt"
@@ -29,7 +32,23 @@ type certInfo struct {
 	subject string
 	expires time.Time
 	sha1    string
-	local   bool // added on this machine rather than shipped by the vendor
+	sha256  string // vide quand seul le nom du certificat est connu
+	local   bool   // added on this machine rather than shipped by the vendor
+	compte  string // compte qui seul lui fait confiance, vide pour la machine
+	ac      bool   // autorisé à signer d'autres certificats
+}
+
+// cle identifie un certificat d'un magasin à l'autre.
+func (c certInfo) cle() string {
+	if c.sha256 != "" {
+		return c.sha256
+	}
+	return c.sha1
+}
+
+// empreinteValide dit si s est une empreinte de n chiffres hexadécimaux.
+func empreinteValide(s string, n int) bool {
+	return len(s) == n && strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // label renders a certificate as a stable inventory line. The fingerprint comes
@@ -39,8 +58,23 @@ func (c certInfo) label() string {
 	// Subject first so the sorted inventory reads alphabetically, fingerprint
 	// last so that two certificates sharing a subject stay distinguishable and
 	// a re-issued one reads as a change rather than as noise.
-	return fmt.Sprintf("%s  (expire le %s)  %s",
-		trunc(c.subject, 90), c.expires.Format("2006-01-02"), c.sha1[:16])
+	//
+	// Les seize premiers caractères du SHA-1 restent écrits le temps d'une
+	// version: c'est ce qui permet à argus diff de reconnaître les certificats
+	// d'un rapport plus ancien.
+	date := "échéance inconnue"
+	if !c.expires.IsZero() {
+		date = "expire le " + c.expires.Format("2006-01-02")
+	}
+	s := fmt.Sprintf("%s  (%s)", trunc(c.subject, 90), date)
+	if c.compte != "" {
+		s += "  [compte " + c.compte + "]"
+	}
+	s += "  " + c.sha1[:16]
+	if c.sha256 != "" {
+		s += "  sha256 " + c.sha256
+	}
+	return s
 }
 
 // interceptionMarkers name products that install a root in order to decrypt
@@ -74,19 +108,31 @@ func parsePEMCerts(data string, local bool) []certInfo {
 		if block == nil {
 			break
 		}
-		if block.Type != "CERTIFICATE" {
+		der := block.Bytes
+		switch block.Type {
+		case "CERTIFICATE", "X509 CERTIFICATE":
+		case "TRUSTED CERTIFICATE":
+			// OpenSSL ajoute ses propres réglages après le certificat.
+			var seul asn1.RawValue
+			if _, err := asn1.Unmarshal(der, &seul); err != nil {
+				continue
+			}
+			der = seul.FullBytes
+		default:
 			continue
 		}
-		c, err := x509.ParseCertificate(block.Bytes)
+		c, err := x509.ParseCertificate(der)
 		if err != nil {
 			continue
 		}
-		sum := sha1.Sum(c.Raw)
+		sum, sum256 := sha1.Sum(c.Raw), sha256.Sum256(c.Raw)
 		out = append(out, certInfo{
 			subject: certSubject(c),
 			expires: c.NotAfter,
 			sha1:    hex.EncodeToString(sum[:]),
+			sha256:  hex.EncodeToString(sum256[:]),
 			local:   local,
+			ac:      c.IsCA || c.Version < 3, // avant la version 3, rien ne le dit
 		})
 	}
 	return out
@@ -95,13 +141,46 @@ func parsePEMCerts(data string, local bool) []certInfo {
 // certSubject prefers the common name and falls back to the organisation, since
 // some roots carry only one of the two.
 func certSubject(c *x509.Certificate) string {
-	if c.Subject.CommonName != "" {
-		return c.Subject.CommonName
+	if s := nomCourt(c.Subject); s != "" {
+		return s
 	}
-	if len(c.Subject.Organization) > 0 {
-		return strings.Join(c.Subject.Organization, ", ")
+	if s := c.Subject.String(); s != "" {
+		return s
 	}
-	return c.Subject.String()
+	return sansNom
+}
+
+// sansNom tient lieu de nom à un certificat qui n'en a pas. L'ignorer suffirait
+// à cacher une racine.
+const sansNom = "certificat sans nom"
+
+func nomCourt(n pkix.Name) string {
+	if n.CommonName != "" {
+		return n.CommonName
+	}
+	return strings.Join(n.Organization, ", ")
+}
+
+// reunir ne garde qu'une entrée par certificat. Une racine ajoutée puis recopiée
+// dans le paquet du système reste une racine ajoutée: c'est ce que fait
+// update-ca-certificates, et garder la première rencontrée la donnait pour
+// livrée par la distribution.
+func reunir(all []certInfo) []certInfo {
+	rang := map[string]int{}
+	var out []certInfo
+	for _, c := range all {
+		i, vu := rang[c.cle()]
+		if !vu {
+			rang[c.cle()] = len(out)
+			out = append(out, c)
+			continue
+		}
+		out[i].local = out[i].local || c.local
+		if c.compte == "" {
+			out[i].compte = "" // la machine entière lui fait confiance
+		}
+	}
+	return out
 }
 
 // rootStoreFindings turns a collected store into findings. It is shared by all
@@ -116,14 +195,8 @@ func rootStoreFindings(all []certInfo, vendorLabel string) []model.Finding {
 
 	now := time.Now()
 	var inventory, localOnes, intercept, expired []string
-	seen := map[string]bool{}
 
-	for _, c := range all {
-		if seen[c.sha1] {
-			continue // present in more than one store; count the trust once
-		}
-		seen[c.sha1] = true
-
+	for _, c := range reunir(all) {
 		inventory = append(inventory, c.label())
 		if c.local {
 			localOnes = append(localOnes, c.label())
@@ -131,7 +204,7 @@ func rootStoreFindings(all []certInfo, vendorLabel string) []model.Finding {
 		if looksLikeInterception(c.subject) {
 			intercept = append(intercept, c.label())
 		}
-		if c.expires.Before(now) {
+		if !c.expires.IsZero() && c.expires.Before(now) {
 			expired = append(expired, c.label())
 		}
 	}
