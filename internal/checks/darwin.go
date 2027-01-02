@@ -43,8 +43,6 @@ func DefaultCriticalPaths() []string {
 	}
 }
 
-var macSuspicious = append([]string{"/users/shared/", "/tmp/", "~/library/"}, suspiciousCmdTokens...)
-
 func macPrivilege(ctx *engine.Context) []model.Finding {
 	if os.Geteuid() == 0 {
 		return []model.Finding{info("PRIV-ROOT", "system", "Exécution en root", "Couverture complète des contrôles.")}
@@ -162,36 +160,16 @@ func readPlist(path string) (string, bool) {
 	return out, true
 }
 
-// programOf extracts the executable a launch item runs: the Program key, or
-// the first element of ProgramArguments. Returned empty when neither is found.
-func programOf(plist string) string {
-	grab := func(after string) string {
-		i := strings.Index(plist, after)
-		if i < 0 {
-			return ""
-		}
-		rest := plist[i+len(after):]
-		a := strings.Index(rest, "<string>")
-		if a < 0 {
-			return ""
-		}
-		rest = rest[a+len("<string>"):]
-		b := strings.Index(rest, "</string>")
-		if b < 0 {
-			return ""
-		}
-		return strings.TrimSpace(rest[:b])
-	}
-	if p := grab("<key>Program</key>"); p != "" {
-		return p
-	}
-	return grab("<key>ProgramArguments</key>")
-}
+// editeurReconnu exige une chaîne de certificats qui remonte à Apple: programme
+// d'Apple, de l'App Store ou signé par un développeur identifié. Une signature
+// ad hoc, que l'éditeur de liens pose sur tout binaire compilé sur un Mac
+// récent, et un certificat fait soi-même n'y suffisent pas.
+const editeurReconnu = "=anchor apple generic"
 
-// signedBy returns the signing authority of a binary, and whether the signature
-// verifies. On macOS every legitimate launch item is signed, so this is the
-// same discriminator Authenticode provides on Windows: it separates "matches a
-// suspicious pattern" from "is actually untrusted".
+// signedBy returns the signing authority of a binary, and whether it names a
+// publisher Apple recognises. On macOS every legitimate launch item is signed,
+// so this is the same discriminator Authenticode provides on Windows. Quand la
+// signature ne désigne personne, le texte dit ce qui a été trouvé.
 func signedBy(program string) (authority string, valid bool) {
 	if program == "" || !fileExists(program) {
 		return "", false
@@ -199,45 +177,30 @@ func signedBy(program string) (authority string, valid bool) {
 	if _, err := runCmd(10*time.Second, "codesign", "--verify", "--strict", program); err != nil {
 		return "", false
 	}
+	_, err := runCmd(10*time.Second, "codesign", "--verify", "--strict", "-R", editeurReconnu, program)
+	reconnu := err == nil
 	// Two things matter here. codesign writes its description to stderr, so
 	// stdout alone comes back empty; and the certificate chain only appears at
 	// verbosity 2, so a single -v reports no publisher at all.
-	out, err := runCmdCombined(10*time.Second, "codesign", "-d", "--verbose=2", program)
-	if err == nil {
-		var teamID, identifier string
-		for _, l := range strings.Split(out, "\n") {
-			l = strings.TrimSpace(l)
-			switch {
-			case strings.HasPrefix(l, "Authority="):
-				// The first authority is the leaf: the entity that actually
-				// signed, rather than the CA that vouched for it.
-				return strings.TrimPrefix(l, "Authority="), true
-			case strings.HasPrefix(l, "TeamIdentifier=") && teamID == "":
-				teamID = strings.TrimPrefix(l, "TeamIdentifier=")
-			case strings.HasPrefix(l, "Identifier=") && identifier == "":
-				identifier = strings.TrimPrefix(l, "Identifier=")
-			}
-		}
-		if teamID != "" && !strings.EqualFold(teamID, "not set") {
-			return "équipe " + teamID, true
-		}
-		if identifier != "" {
-			return "signature ad hoc, identifiant " + identifier, true
+	out, _ := runCmdCombined(10*time.Second, "codesign", "-d", "--verbose=2", program)
+	nom := ""
+	for _, l := range strings.Split(out, "\n") {
+		// The first authority is the leaf: the entity that actually signed,
+		// rather than the CA that vouched for it.
+		if a, ok := strings.CutPrefix(strings.TrimSpace(l), "Authority="); ok {
+			nom = a
+			break
 		}
 	}
-	return "signature valide, éditeur non communiqué", true
-}
-
-// matchedToken reports which pattern fired, so a false positive is diagnosable
-// from the report itself instead of requiring a read of the source.
-func matchedToken(content string) string {
-	low := strings.ToLower(content)
-	for _, t := range macSuspicious {
-		if strings.Contains(low, t) {
-			return t
-		}
+	switch {
+	case reconnu && nom != "":
+		return nom, true
+	case reconnu:
+		return "éditeur reconnu par Apple, nom non communiqué", true
+	case nom != "":
+		return "signature d'un éditeur qu'Apple ne reconnaît pas, " + nom, false
 	}
-	return ""
+	return "signature ad hoc, sans éditeur", false
 }
 
 func macLaunchAgents(ctx *engine.Context) []model.Finding {
@@ -246,9 +209,8 @@ func macLaunchAgents(ctx *engine.Context) []model.Finding {
 		"/Library/LaunchAgents",
 		"/Library/LaunchDaemons",
 	}
-	haveCodesign := cmdAvailable("codesign")
-
-	var suspicious, benign, inventory, unreadable []string
+	var inventory, unreadable []string
+	var elements []elementLance
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -266,45 +228,24 @@ func macLaunchAgents(ctx *engine.Context) []model.Finding {
 				unreadable = append(unreadable, p)
 				continue
 			}
-			token := matchedToken(content)
-			if token == "" {
+			lance, err := lireLancement(content)
+			if err != nil {
+				unreadable = append(unreadable, p)
 				continue
 			}
-
-			// A pattern match alone is not evidence of tampering. Everything
-			// shipped by a vendor is signed; accusing a signed daemon of being
-			// a persistence trick teaches people to ignore the tool.
-			if !haveCodesign {
-				suspicious = append(suspicious, fmt.Sprintf("%s  [motif %q, signature non vérifiée]", p, token))
-				continue
-			}
-			authority, valid := signedBy(programOf(content))
-			if valid {
-				benign = append(benign, fmt.Sprintf("%s  [motif %q, signé par %s]", p, token, trunc(authority, 60)))
-				continue
-			}
-			suspicious = append(suspicious, fmt.Sprintf("%s  [motif %q, aucune signature valide]", p, token))
+			elements = append(elements, elementLance{p, lance})
 		}
 	}
 
-	var out []model.Finding
-	if len(suspicious) > 0 {
-		out = append(out, fail("LA-SUSP", "persistence",
-			fmt.Sprintf("%d élément(s) de démarrage correspondent à un motif de persistance sans signature valide", len(suspicious)),
-			model.SevHigh,
-			"Un élément de démarrage qui pointe vers un répertoire temporaire, un dossier partagé ou un outil de téléchargement, et dont le programme n'est pas signé, est un moyen de persistance courant sur macOS.",
-			"Inspecter chaque fichier plist, et retirer ce que vous n'avez pas installé.", capEvidence(suspicious)...))
+	signataire := signedBy
+	if !cmdAvailable("codesign") {
+		signataire = nil
 	}
-	if len(benign) > 0 {
-		out = append(out, info("LA-SIGNED", "persistence",
-			fmt.Sprintf("%d élément(s) de démarrage signé(s) correspondent à un motif", len(benign)),
-			"Listés pour examen seulement. Le motif s'est déclenché mais le programme porte une signature valide, ce n'est donc pas traité comme une altération.",
-			capEvidence(benign)...))
-	}
+	out := jugerLancements(elements, signataire)
 	if len(unreadable) > 0 {
 		out = append(out, errFinding("LA-UNREADABLE", "persistence",
 			fmt.Sprintf("%d élément(s) de démarrage n'ont pas pu être décodés", len(unreadable)),
-			"Des fichiers plist binaires que plutil n'a pas su convertir. Ils n'ont pas été inspectés, il faut donc y voir une zone non vérifiée et non un résultat propre."))
+			"Leur contenu n'a pas la forme attendue. Ils n'ont pas été inspectés, il faut donc y voir une zone non vérifiée et non un résultat propre."))
 	}
 	out = append(out, info("LA-INV", "persistence",
 		fmt.Sprintf("%d élément(s) de démarrage", len(inventory)),

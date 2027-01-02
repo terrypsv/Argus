@@ -126,8 +126,8 @@ func (a *App) Analyser(opt OptionsAnalyse) (*Bulletin, error) {
 }
 
 // Annuler abandonne l'analyse en cours.
-func (a *App) Annuler() {
-	a.analyse.annuler()
+func (a *App) Annuler() error {
+	return a.analyse.annuler()
 }
 
 // EtatAnalyse permet à l'interface de se resynchroniser, par exemple après un

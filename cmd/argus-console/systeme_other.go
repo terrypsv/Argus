@@ -19,6 +19,10 @@ func analyseElevee(binaire string, args []string, suivi *Analyse) error {
 	return fmt.Errorf("l'élévation n'est disponible que sous Windows")
 }
 
+func consoleElevee() bool { return false }
+
+func verifierInstallation(binaire string) (string, error) { return binaire, nil }
+
 func arreterProcessusEleve(pid uint32) error { return nil }
 
 func ouvrirCible(cible string) error {

@@ -64,15 +64,20 @@ func macProcesses(ctx *engine.Context) []model.Finding {
 		if !hasAnyPrefix(cmd, worldWritableExec...) {
 			continue
 		}
+		signature := ""
 		if haveCodesign {
-			if authority, valid := signedBy(cmd); valid {
+			authority, valid := signedBy(cmd)
+			if !valid && authority != "" {
+				signature = ", " + trunc(authority, 80)
+			}
+			if valid {
 				signedTemp = append(signedTemp,
 					fmt.Sprintf("%s (pid %s, signed by %s)", trunc(cmd, 80), pid, trunc(authority, 50)))
 				continue
 			}
 		}
 		suspicious = append(suspicious,
-			fmt.Sprintf("%s (pid %s, %s)", trunc(cmd, 90), pid, user))
+			fmt.Sprintf("%s (pid %s, %s%s)", trunc(cmd, 90), pid, user, signature))
 	}
 
 	if total == 0 {

@@ -123,6 +123,18 @@ test("assumer un indice d'altération demande une confirmation et montre ses pre
     [["RUN-SUSP", "essai", "", 30, "2026-12-28T10:00:00Z", true]]);
 });
 
+test("la progression ne remplace pas le bouton d'arrêt", () => {
+  const p = ouvrir();
+  p.faire(etatHostile("A") + "analyseEnCours = true; vueActive = 'bulletin'; dessiner();");
+  const avant = p.elements.vue.innerHTML;
+  assert.ok(avant.includes('id="annuler"'));
+  p.elements.vue.innerHTML = "témoin";
+  p.faire(`avancer({ enCours: true, etape: ${JSON.stringify(HOSTILE)}, secondes: 7 })`);
+  assert.equal(p.elements.vue.innerHTML, "témoin", "l'écran a été redessiné");
+  assert.equal(p.elements.chrono.innerHTML, "7 SECONDES");
+  assert.ok(p.elements.etape.innerHTML.includes("&lt;img") && !p.elements.etape.innerHTML.includes("<img"));
+});
+
 test("un constat nommé comme une propriété de JavaScript s'affiche", () => {
   const p = ouvrir();
   for (const id of ["constructor", "__proto__", "toString"]){
