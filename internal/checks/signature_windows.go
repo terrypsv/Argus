@@ -30,7 +30,7 @@ func verifySignatures(paths []string) (map[string]string, bool) {
 	script := psListe(paths) + " | ForEach-Object { " +
 		"$s = Get-AuthenticodeSignature -LiteralPath $_ -ErrorAction SilentlyContinue; " +
 		"if ($s -and $s.Status -eq 'Valid') { " +
-		"$n = $s.SignerCertificate.Subject -replace '^CN=([^,]+).*$','$1'; " +
+		"$n = $s.SignerCertificate.GetNameInfo('SimpleName',$false) -replace '[|\\r\\n]',' '; " +
 		"\"$_|$n\" } }"
 
 	out, err := psCmd(script)
