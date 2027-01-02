@@ -1,7 +1,7 @@
 {
   "exclude-rules": [
     {
-      "path": "internal/checks/(util|linux|integrity|browser)\\.go$",
+      "path": "internal/checks/(util|linux|integrity|browser|ssh_unix)\\.go$",
       "rules": ["G204", "G304", "G702", "G703"],
       "raison": "Lire les fichiers du poste et lancer ses outils d'administration est le metier d'Argus. Les noms de commandes sont des constantes du code et aucun ne passe par un interpreteur. Le durcissement des chemins est suivi par #109 et #111."
     },

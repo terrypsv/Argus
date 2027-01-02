@@ -56,12 +56,7 @@ func macSIP(ctx *engine.Context) []model.Finding {
 	if err != nil {
 		return []model.Finding{errFinding("SIP-UNKNOWN", "hardening", "État de System Integrity Protection illisible", "csrutil a échoué : "+err.Error())}
 	}
-	if strings.Contains(strings.ToLower(out), "enabled") {
-		return []model.Finding{pass("SIP-ON", "hardening", "System Integrity Protection est actif")}
-	}
-	return []model.Finding{fail("SIP-OFF", "hardening",
-		"System Integrity Protection est désactivé", model.SevHigh,
-		out, "Le réactiver depuis le mode Recovery avec csrutil enable. Désactivé, il laisse un programme malveillant modifier le système.")}
+	return jugerSIP(out)
 }
 
 func macGatekeeper(ctx *engine.Context) []model.Finding {
@@ -69,12 +64,7 @@ func macGatekeeper(ctx *engine.Context) []model.Finding {
 	if err != nil {
 		return []model.Finding{errFinding("GK-UNKNOWN", "hardening", "État de Gatekeeper illisible", "spctl a échoué : "+err.Error())}
 	}
-	if strings.Contains(strings.ToLower(out), "assessments enabled") {
-		return []model.Finding{pass("GK-ON", "hardening", "Gatekeeper est actif")}
-	}
-	return []model.Finding{fail("GK-OFF", "hardening",
-		"Gatekeeper est désactivé", model.SevHigh,
-		out, "Le réactiver avec sudo spctl --master-enable, pour que les applications non signées soient bloquées.")}
+	return jugerGatekeeper(out)
 }
 
 func macFileVault(ctx *engine.Context) []model.Finding {
@@ -82,12 +72,7 @@ func macFileVault(ctx *engine.Context) []model.Finding {
 	if err != nil {
 		return []model.Finding{errFinding("FV-UNKNOWN", "disk", "État de FileVault illisible", "fdesetup a échoué : "+err.Error())}
 	}
-	if strings.Contains(strings.ToLower(out), "filevault is on") {
-		return []model.Finding{pass("FV-ON", "disk", "Le chiffrement FileVault est actif")}
-	}
-	return []model.Finding{fail("FV-OFF", "disk",
-		"Le chiffrement FileVault est inactif", model.SevMedium,
-		"Les données du disque ne sont pas chiffrées au repos.", "Activer FileVault dans Réglages Système, Confidentialité et sécurité.")}
+	return jugerFileVault(out)
 }
 
 func macFirewall(ctx *engine.Context) []model.Finding {
@@ -95,14 +80,7 @@ func macFirewall(ctx *engine.Context) []model.Finding {
 	if fileExists(sfw) {
 		out, err := runCmd(8*time.Second, sfw, "--getglobalstate")
 		if err == nil {
-			if strings.Contains(strings.ToLower(out), "enabled") {
-				return []model.Finding{pass("FW-ON", "network", "Le pare-feu applicatif est actif")}
-			}
-			return []model.Finding{fail("FW-OFF", "network",
-				"Le pare-feu applicatif est inactif", model.SevMedium,
-				"Rien ne filtre les connexions entrantes vers les applications de cette machine.",
-				"L'activer dans Réglages Système, Réseau, Pare-feu.",
-				strings.TrimSpace(out))}
+			return jugerParefeuMac(out)
 		}
 	}
 	// Fallback to the alf preference.
@@ -112,14 +90,7 @@ func macFirewall(ctx *engine.Context) []model.Finding {
 		return []model.Finding{errFinding("FW-UNKNOWN", "network", "État du pare-feu illisible",
 			"Ni socketfilterfw ni les préférences du système n'ont répondu. Rien n'est affirmé sur le pare-feu de cette machine.")}
 	}
-	if strings.TrimSpace(out) == "0" {
-		return []model.Finding{fail("FW-OFF", "network",
-			"Le pare-feu applicatif est inactif", model.SevMedium,
-			"Rien ne filtre les connexions entrantes vers les applications de cette machine.",
-			"L'activer dans Réglages Système, Réseau, Pare-feu.",
-			"globalstate = 0")}
-	}
-	return []model.Finding{pass("FW-ON", "network", "Le pare-feu applicatif est actif")}
+	return jugerParefeuMac(out)
 }
 
 func macPorts(ctx *engine.Context) []model.Finding {

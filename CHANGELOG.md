@@ -64,6 +64,18 @@ de version décrit une conséquence.
 
 ### Corrigé
 
+- La configuration SSH est lue comme sshd la lit. Argus retenait la dernière valeur
+  au lieu de la première, et ignorait les fichiers inclus et les blocs `Match`. Un
+  mot de passe demandé par PAM est vu aussi, et un service que systemd ouvre à la
+  demande compte comme joignable (#104).
+- Sous Linux, le pare-feu est jugé sur ce qu'il fait d'une connexion imprévue, en
+  IPv4 et en IPv6. Une règle posée par Docker suffisait à le dire actif, et une
+  politique de refus sans règle à le dire absent (#104).
+- Sous macOS, une protection SIP coupée en partie était dite active. Les parties
+  coupées sont nommées (#104).
+- Une réponse non reconnue de Gatekeeper, de FileVault ou du pare-feu de macOS donne
+  un contrôle non évalué, plus un verdict. Un pare-feu réglé pour tout bloquer
+  n'est plus pris pour un pare-feu inactif (#104).
 - Un démarrage qui passe par PowerShell, `rundll32`, `sh` ou un autre programme du
   système était jugé sur la signature de celui-ci, donc blanchi. C'est maintenant
   le fichier réellement exécuté qui est jugé, et il est nommé. Une commande

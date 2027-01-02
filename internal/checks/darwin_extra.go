@@ -195,61 +195,19 @@ func ardActive() (bool, string) {
 	return false, ""
 }
 
-// macSSHConfig reads sshd_config for the settings that matter most. It mirrors
-// the Linux checks so the same finding IDs mean the same thing on both.
+// macSSHConfig juge les mêmes réglages que sous Linux. Il n'est appelé que
+// lorsque la connexion à distance est active, donc joignable.
 func macSSHConfig() []model.Finding {
-	const path = "/etc/ssh/sshd_config"
-	if !fileExists(path) {
+	if !fileExists(configSSHD) {
 		return []model.Finding{info("SSH-NOCONF", "ssh", "Aucun sshd_config trouvé",
 			"Remote Login est actif mais le fichier de configuration est absent. Le démon tourne sur ses valeurs par défaut.")}
 	}
-	lines := readLines(path)
-	if len(lines) == 0 {
-		return []model.Finding{errFinding("SSH-NOCONF", "ssh",
-			"sshd_config illisible",
-			"Remote Login est actif mais sa configuration n'a pas pu être lue, rien n'est donc affirmé à son sujet.")}
+	r, err := lireConfigSSH()
+	if err != nil {
+		return []model.Finding{errFinding("SSH-UNKNOWN", "ssh", "Configuration de sshd illisible",
+			"Remote Login est actif mais sa configuration n'a pas pu être lue, rien n'est donc affirmé à son sujet. "+err.Error())}
 	}
-
-	value := func(key string) string {
-		want := strings.ToLower(key)
-		val := ""
-		for _, l := range lines {
-			l = strings.TrimSpace(l)
-			if l == "" || strings.HasPrefix(l, "#") {
-				continue
-			}
-			f := strings.Fields(l)
-			if len(f) < 2 || strings.ToLower(f[0]) != want {
-				continue
-			}
-			val = strings.ToLower(f[1]) // last directive wins, as sshd does
-		}
-		return val
-	}
-
-	var out []model.Finding
-	if v := value("PermitRootLogin"); v == "yes" {
-		out = append(out, fail("SSH-ROOT", "ssh",
-			"SSH autorise la connexion root", model.SevHigh,
-			"PermitRootLogin yes laisse attaquer root directement, sans trace de qui s'est élevé.",
-			"Poser PermitRootLogin no, ou prohibit-password au minimum."))
-	}
-	if v := value("PasswordAuthentication"); v == "yes" {
-		out = append(out, fail("SSH-PWAUTH", "ssh",
-			"L'authentification SSH par mot de passe est activée", model.SevMedium,
-			"Un mot de passe se devine à grande échelle, une clé non.",
-			"Poser PasswordAuthentication no une fois la connexion par clé opérationnelle."))
-	}
-	if v := value("PermitEmptyPasswords"); v == "yes" {
-		out = append(out, fail("SSH-EMPTYPW", "ssh",
-			"SSH autorise les mots de passe vides", model.SevCritical,
-			"Tout compte sans mot de passe devient un point d'entrée distant.",
-			"Poser PermitEmptyPasswords no."))
-	}
-	if len(out) == 0 {
-		out = append(out, pass("SSH-CONF", "ssh", "La configuration sshd ne présente aucune faiblesse manifeste"))
-	}
-	return out
+	return jugerSSH(r, true)
 }
 
 // macSystemIntegrity covers the protections that make macOS itself hard to

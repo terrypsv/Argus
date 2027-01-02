@@ -101,9 +101,10 @@ var exactReferences = map[string][]Reference{
 	"SYSEXT-ACTIVE":  {mitre("T1547.006", "Kernel Modules and Extensions")},
 
 	// --- Defences -----------------------------------------------------------
-	"AV-RTP":  {mitre("T1562.001", "Disable or Modify Tools")},
-	"FW-NONE": {mitre("T1562.004", "Disable or Modify System Firewall")},
-	"FW-OFF":  {mitre("T1562.004", "Disable or Modify System Firewall")},
+	"AV-RTP":     {mitre("T1562.001", "Disable or Modify Tools")},
+	"FW-NONE":    {mitre("T1562.004", "Disable or Modify System Firewall")},
+	"FW-PARTIEL": {mitre("T1562.004", "Disable or Modify System Firewall")},
+	"FW-OFF":     {mitre("T1562.004", "Disable or Modify System Firewall")},
 
 	// --- Hardening, verified against the published guide ---------------------
 	// ANSSI-BP-028 v2.0, R25: load the Yama LSM at boot and set

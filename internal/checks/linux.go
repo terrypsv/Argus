@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -262,59 +263,30 @@ func sshdRunning() bool {
 }
 
 func sshHardeningCheck(ctx *engine.Context) []model.Finding {
-	const cfg = "/etc/ssh/sshd_config"
-	if !fileExists(cfg) {
+	if !fileExists(configSSHD) {
 		return []model.Finding{info("SSH-NONE", "ssh", "Aucun sshd_config trouvé", "Le serveur OpenSSH n'est pas installé.")}
 	}
-	// Effective value = last non-comment occurrence.
-	vals := map[string]string{}
-	for _, l := range readLines(cfg) {
-		if strings.HasPrefix(l, "#") {
-			continue
-		}
-		parts := strings.Fields(l)
-		if len(parts) >= 2 {
-			vals[strings.ToLower(parts[0])] = strings.ToLower(parts[1])
-		}
+	r, err := lireConfigSSH()
+	if err != nil {
+		return []model.Finding{errFinding("SSH-UNKNOWN", "ssh", "Configuration de sshd illisible", err.Error())}
 	}
+	return jugerSSH(r, sshdRunning() || portSSHOuvert(r.ports))
+}
 
-	// A weak sshd_config on a host where sshd is not running is not an exposure:
-	// report it, but do not penalise the score for a service nobody can reach.
-	running := sshdRunning()
-
-	var out []model.Finding
-	add := func(id, title string, sev model.Severity, detail, fix string) {
-		if !running {
-			out = append(out, info(id, "ssh", title+" (sshd à l'arrêt)",
-				detail+" - le service ne tourne pas actuellement, ce n'est donc pas une exposition active. "+fix))
-			return
+// portSSHOuvert dit si un port de sshd est en écoute. Quand systemd l'ouvre à sa
+// place, aucun processus sshd n'existe avant la première connexion.
+func portSSHOuvert(ports []string) bool {
+	if len(ports) == 0 {
+		ports = []string{"22"}
+	}
+	tcp4, _ := parseProcNet("/proc/net/tcp", "tcp", tcpListenState)
+	tcp6, _ := parseProcNet("/proc/net/tcp6", "tcp6", tcpListenState)
+	for _, s := range append(tcp4, tcp6...) {
+		if slices.Contains(ports, strconv.Itoa(s.port)) {
+			return true
 		}
-		out = append(out, fail(id, "ssh", title, sev, detail, fix))
 	}
-	if v := vals["permitrootlogin"]; v == "yes" {
-		add("SSH-ROOT", "SSH autorise la connexion root par mot de passe", model.SevHigh,
-			"PermitRootLogin yes", "Poser PermitRootLogin prohibit-password, ou no.")
-	}
-	if v, ok := vals["passwordauthentication"]; !ok || v == "yes" {
-		add("SSH-PWAUTH", "Authentification SSH par mot de passe activée", model.SevMedium,
-			"PasswordAuthentication n'est pas désactivé", "Préférer les clés, en posant PasswordAuthentication no.")
-	}
-	if vals["permitemptypasswords"] == "yes" {
-		add("SSH-EMPTYPW", "SSH autorise les mots de passe vides", model.SevCritical,
-			"PermitEmptyPasswords yes", "Poser PermitEmptyPasswords no.")
-	}
-	if vals["protocol"] == "1" {
-		add("SSH-PROTO1", "Protocole SSH 1 activé", model.SevCritical,
-			"Protocol 1", "Retirer la directive Protocol, seule la version 2 est sûre.")
-	}
-	if vals["x11forwarding"] == "yes" {
-		add("SSH-X11", "Redirection X11 activée dans SSH", model.SevLow,
-			"X11Forwarding yes", "Désactiver sauf besoin avéré.")
-	}
-	if len(out) == 0 {
-		out = append(out, pass("SSH-OK", "ssh", "sshd_config satisfait les contrôles de durcissement"))
-	}
-	return out
+	return false
 }
 
 // --- SUID / world-writable ----------------------------------------------------
@@ -621,37 +593,59 @@ func portsCheck(ctx *engine.Context) []model.Finding {
 }
 
 func firewallCheck(ctx *engine.Context) []model.Finding {
-	// ufw
-	if cmdAvailable("ufw") {
-		if out, err := runCmd(4*time.Second, "ufw", "status"); err == nil {
-			if strings.Contains(strings.ToLower(out), "status: active") {
-				return []model.Finding{pass("FW-UFW", "network", "Le pare-feu ufw est actif")}
-			}
+	var e etatParefeu
+	echec := func(outil string, err error) {
+		if e.refus == "" {
+			e.refus = outil + " n'a pas répondu, " + err.Error()
 		}
 	}
-	// nftables
-	if cmdAvailable("nft") {
-		if out, err := runCmd(4*time.Second, "nft", "list", "ruleset"); err == nil && strings.TrimSpace(out) != "" {
-			if containsAny(out, "drop", "reject") {
-				return []model.Finding{pass("FW-NFT", "network", "Un jeu de règles nftables est en place")}
-			}
+	lire := func(outil string, args ...string) (string, bool) {
+		if !cmdAvailable(outil) {
+			return "", false
+		}
+		out, err := runCmd(8*time.Second, outil, args...)
+		if err != nil {
+			echec(outil, err)
+			return "", false
+		}
+		switch {
+		case strings.Contains(out, "ufw-"):
+			e.gestionnaire = "ufw"
+		case strings.Contains(out, `"firewalld"`):
+			e.gestionnaire = "firewalld"
+		}
+		e.lus++
+		return out, true
+	}
+
+	if out, ok := lire("nft", "-j", "list", "ruleset"); ok {
+		f, err := lireNft(out)
+		if err != nil {
+			echec("nft", err)
+		}
+		e.nft = f
+	}
+	// Les règles posées par l'ancien iptables sont invisibles de nft.
+	for _, v := range []struct {
+		outil  string
+		filtre *bool
+	}{{"iptables", &e.iptables.v4}, {"ip6tables", &e.iptables.v6}} {
+		out, ok := lire(v.outil, "-S")
+		if !ok {
+			continue
+		}
+		refuse, err := lireIptables(out)
+		if err != nil {
+			echec(v.outil, err)
+		}
+		*v.filtre = refuse
+	}
+	for _, l := range readLines("/proc/net/if_inet6") {
+		if f := strings.Fields(l); len(f) == 6 && f[5] != "lo" {
+			e.ipv6 = true
 		}
 	}
-	// iptables
-	if cmdAvailable("iptables") {
-		if out, err := runCmd(4*time.Second, "iptables", "-S"); err == nil {
-			if containsAny(out, "-j DROP", "-j REJECT") {
-				return []model.Finding{pass("FW-IPT", "network", "Des règles de filtrage iptables sont en place")}
-			}
-			return []model.Finding{fail("FW-NONE", "network",
-				"Aucune règle de pare-feu local détectée", model.SevMedium,
-				"iptables n'affiche que des politiques par défaut en acceptation.",
-				"Activer ufw ou nftables, ou ajouter des règles iptables pour limiter l'exposition entrante.")}
-		}
-	}
-	return []model.Finding{nonEvalue("FW-UNKNOWN", "network",
-		"État du pare-feu indéterminable",
-		"Relancer en root. Aucun outil de pare-feu exploitable n'a répondu.")}
+	return jugerParefeu(e)
 }
 
 // --- process / rootkit heuristics --------------------------------------------
