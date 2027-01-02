@@ -9,7 +9,7 @@ module github.com/terrypsv/Argus/installer/windows-app
 go 1.27.5
 
 require (
-	github.com/wailsapp/wails/v2 v2.17.4
+	github.com/wailsapp/wails/v2 v2.17.6
 	golang.org/x/sys v0.51.0
 )
 
