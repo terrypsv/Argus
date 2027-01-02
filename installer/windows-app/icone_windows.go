@@ -14,14 +14,16 @@ import (
 // dessinée au pixel, il suffit de demander les bonnes.
 
 var (
-	dllUser32       = syscall.NewLazyDLL("user32.dll")
-	enumWindows     = dllUser32.NewProc("EnumWindows")
-	processusDe     = dllUser32.NewProc("GetWindowThreadProcessId")
-	classeDe        = dllUser32.NewProc("GetClassNameW")
-	resolutionDe    = dllUser32.NewProc("GetDpiForWindow")
-	chargerImage    = dllUser32.NewProc("LoadImageW")
-	envoyerMessage  = dllUser32.NewProc("SendMessageW")
-	poigneeDuModule = syscall.NewLazyDLL("kernel32.dll").NewProc("GetModuleHandleW")
+	dllUser32        = syscall.NewLazyDLL("user32.dll")
+	enumWindows      = dllUser32.NewProc("EnumWindows")
+	processusDe      = dllUser32.NewProc("GetWindowThreadProcessId")
+	classeDe         = dllUser32.NewProc("GetClassNameW")
+	resolutionDe     = dllUser32.NewProc("GetDpiForWindow")
+	chargerImage     = dllUser32.NewProc("LoadImageW")
+	envoyerMessage   = dllUser32.NewProc("SendMessageW")
+	dllKernel32      = syscall.NewLazyDLL("kernel32.dll")
+	poigneeDuModule  = dllKernel32.NewProc("GetModuleHandleW")
+	processusEnCours = dllKernel32.NewProc("GetCurrentProcessId")
 )
 
 const (
@@ -43,11 +45,11 @@ func cotePourResolution(cote, ppp uintptr) uintptr { return (cote*ppp + 48) / 96
 // fenetrePrincipale retrouve la fenêtre de Wails, qui n'en donne pas la poignée.
 func fenetrePrincipale() uintptr {
 	var trouvee uintptr
-	soi := uint32(syscall.Getpid())
+	soi, _, _ := processusEnCours.Call()
 	rappel := syscall.NewCallback(func(h, _ uintptr) uintptr {
 		var pid uint32
 		processusDe.Call(h, uintptr(unsafe.Pointer(&pid)))
-		if pid != soi {
+		if uintptr(pid) != soi {
 			return 1
 		}
 		var nom [64]uint16
@@ -64,7 +66,8 @@ func fenetrePrincipale() uintptr {
 
 // poserIcones donne à chaque usage une icône à sa taille exacte. Un échec laisse
 // l'icône de Wails, ce qui n'empêche rien. Elle s'appelle quand la page est
-// prête, donc quand la fenêtre existe.
+// prête, donc quand la fenêtre existe. Une fenêtre déplacée ensuite vers un écran
+// d'une autre échelle garde ces tailles, et Windows les redimensionne.
 func poserIcones(context.Context) {
 	fenetre := fenetrePrincipale()
 	if fenetre == 0 || resolutionDe.Find() != nil {
